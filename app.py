@@ -45,6 +45,8 @@ ACCENTS = {
     "Blue": "#3b82f6",
 }
 
+APP_VERSION = "1.0.5"
+
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0],
     "Dark Club / Bass": [6, 4, -1, 2, 4],
@@ -160,7 +162,7 @@ class WallpaperCard(QFrame):
 class CarrahWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("CARRAH — Live Music & Wallpaper for Linux OS")
+        self.setWindowTitle(f"CARRAH v{APP_VERSION} — Live Music & Wallpaper for Linux OS")
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self._drag_pos = None
         icon_path = os.path.join(BASE_DIR, "carrah_icon.png")
@@ -251,7 +253,10 @@ class CarrahWindow(QMainWindow):
         self.header_label = QLabel("LIVE MUSIC & WALLPAPER FOR LINUX OS")
         self.header_label.setObjectName("HeaderBanner")
         self.header_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.version_lbl = QLabel(f"v{APP_VERSION}")
+        self.version_lbl.setStyleSheet("color: #f472b6; font-size: 11px; font-weight: bold; padding: 2px 6px; border: 1px solid #881337; border-radius: 4px;")
         title_box.addWidget(self.carrah_logo_lbl)
+        title_box.addWidget(self.version_lbl, 0, alignment=Qt.AlignmentFlag.AlignVCenter)
         title_box.addWidget(self.header_label, 1, alignment=Qt.AlignmentFlag.AlignVCenter)
 
         win_ctrl_box = QHBoxLayout()
