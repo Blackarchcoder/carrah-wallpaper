@@ -1,14 +1,19 @@
-import glob
-import json
-import os
-import shutil
-import socket
-import subprocess
-import time
+import glob, json, os, shutil, socket, subprocess, sys, time
 from downloader import is_audio_only
 
+IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+
+def _find_bin(name: str) -> str:
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    exe = f"{name}.exe" if IS_WIN else name
+    for p in (os.path.join(base_dir, "bin", exe), os.path.expanduser(f"~/.local/bin/{exe}")):
+        if os.path.exists(p):
+            return p
+    return shutil.which(exe) or shutil.which(name) or ""
+
 class WallpaperEngine:
-    IPC_SOCK = "/tmp/carrah_mpv.sock"
+    IPC_SOCK = r"\\.\pipe\carrah_mpv" if IS_WIN else "/tmp/carrah_mpv.sock"
     EQ_FREQS = [60, 230, 910, 4000, 14000]
 
     def __init__(self):
@@ -16,206 +21,162 @@ class WallpaperEngine:
         self.is_video_mode = False
         self.current_item = None
         self.paused = False
-        self.is_video_mode = False
         self.eq_gains = [0, 0, 0, 0, 0]
+
+    def _get_windows_workerw(self):
+        if not IS_WIN:
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+            u32 = ctypes.windll.user32
+            progman = u32.FindWindowW("Progman", None)
+            if not progman:
+                return None
+            res = ctypes.c_ulong()
+            u32.SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, 0x0, 1000, ctypes.byref(res))
+            holder = []
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            def cb(hwnd, _lp):
+                if u32.FindWindowExW(hwnd, None, "SHELLDLL_DefView", None):
+                    w = u32.FindWindowExW(None, hwnd, "WorkerW", None) or u32.FindWindowExW(progman, None, "WorkerW", None)
+                    if w:
+                        holder.append(w)
+                return True
+            u32.EnumWindows(cb, 0)
+            return holder[0] if holder else (u32.FindWindowExW(progman, None, "WorkerW", None) or progman)
+        except Exception:
+            return None
 
     def _set_static_wallpaper(self, image_path: str):
         if not image_path or not os.path.exists(image_path):
             return
-        # Write a unique timestamped copy in /tmp so GNOME NEVER serves a cached/stuck image
-        for old_tmp in glob.glob("/tmp/carrah_wp_*.jpg"):
+        if IS_WIN:
             try:
-                os.remove(old_tmp)
-            except OSError:
+                import ctypes
+                ctypes.windll.user32.SystemParametersInfoW(20, 0, os.path.abspath(image_path), 3)
+            except Exception:
                 pass
-        unique_wp = f"/tmp/carrah_wp_{int(time.time() * 1000)}.jpg"
-        try:
-            shutil.copy2(image_path, unique_wp)
-        except Exception:
-            unique_wp = os.path.abspath(image_path)
-
-        uri = f"file://{unique_wp}"
-        for key in ("picture-uri", "picture-uri-dark"):
-            subprocess.run(
-                ["gsettings", "set", "org.gnome.desktop.background", key, uri],
-                capture_output=True,
-                check=False,
-            )
-        subprocess.run(
-            ["gsettings", "set", "org.gnome.desktop.background", "picture-options", "zoom"],
-            capture_output=True,
-            check=False,
-        )
+            return
+        if IS_MAC:
+            img = os.path.abspath(image_path).replace('"', '\\"')
+            subprocess.run(["osascript", "-e", f'tell application "System Events" to tell every desktop to set picture to "{img}"'], capture_output=True)
+            return
+        for f in glob.glob("/tmp/carrah_wp_*.jpg"):
+            try: os.remove(f)
+            except OSError: pass
+        wp = f"/tmp/carrah_wp_{int(time.time() * 1000)}.jpg"
+        try: shutil.copy2(image_path, wp)
+        except Exception: wp = os.path.abspath(image_path)
+        for k in ("picture-uri", "picture-uri-dark"):
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.background", k, f"file://{wp}"], capture_output=True)
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-options", "zoom"], capture_output=True)
 
     def _build_af_string(self, gains: list) -> str:
         if not any(float(g) != 0.0 for g in gains):
             return ""
-        parts = []
-        for freq, gain in zip(self.EQ_FREQS, gains):
-            parts.append(f"equalizer=f={freq}:width_type=q:width=1.2:g={float(gain):.1f}")
-        return "lavfi=[" + ",".join(parts) + "]"
+        return "lavfi=[" + ",".join(f"equalizer=f={f}:width_type=q:width=1.2:g={float(g):.1f}" for f, g in zip(self.EQ_FREQS, gains)) + "]"
 
     def _send_ipc(self, command: list):
-        if not os.path.exists(self.IPC_SOCK):
+        payload = (json.dumps({"command": command}) + "\n").encode("utf-8")
+        if IS_WIN:
+            try:
+                with open(self.IPC_SOCK, "r+b", buffering=0) as p:
+                    p.write(payload)
+            except Exception:
+                pass
             return
-        try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(0.5)
-                s.connect(self.IPC_SOCK)
-                payload = json.dumps({"command": command}) + "\n"
-                s.sendall(payload.encode("utf-8"))
-        except Exception:
-            pass
-
-    def _is_video_mpv_alive(self) -> bool:
-        if not (self.mpv_process and self.mpv_process.poll() is None and os.path.exists(self.IPC_SOCK)):
-            return False
-        return not is_audio_only(self.current_item["path"]) if self.current_item else False
+        if os.path.exists(self.IPC_SOCK):
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                    s.settimeout(0.5); s.connect(self.IPC_SOCK); s.sendall(payload)
+            except Exception:
+                pass
 
     def _pin_video_below_windows(self):
+        if IS_WIN or IS_MAC:
+            return
         for _ in range(25):
             time.sleep(0.05)
-            if shutil.which("wmctrl"):
-                res = subprocess.run(
-                    ["wmctrl", "-r", "CARRAH_LIVE_BG", "-b", "add,below,sticky,skip_taskbar,skip_pager"],
-                    capture_output=True,
-                    check=False,
-                )
-                if res.returncode == 0:
-                    if shutil.which("xprop"):
-                        subprocess.run(
-                            [
-                                "xprop", "-name", "CARRAH_LIVE_BG",
-                                "-f", "_NET_WM_WINDOW_TYPE", "32a",
-                                "-set", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DESKTOP",
-                            ],
-                            capture_output=True,
-                            check=False,
-                        )
-                    if shutil.which("xdotool"):
-                        wids = subprocess.run(
-                            ["xdotool", "search", "--name", "CARRAH_LIVE_BG"],
-                            capture_output=True, text=True, check=False
-                        ).stdout.strip().splitlines()
-                        for wid in wids:
-                            subprocess.run(["xdotool", "windowlower", wid], capture_output=True, check=False)
-                    break
+            if shutil.which("wmctrl") and subprocess.run(["wmctrl", "-r", "CARRAH_LIVE_BG", "-b", "add,below,sticky,skip_taskbar,skip_pager"], capture_output=True).returncode == 0:
+                if shutil.which("xprop"):
+                    subprocess.run(["xprop", "-name", "CARRAH_LIVE_BG", "-f", "_NET_WM_WINDOW_TYPE", "32a", "-set", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DESKTOP"], capture_output=True)
+                if shutil.which("xdotool"):
+                    for wid in subprocess.run(["xdotool", "search", "--name", "CARRAH_LIVE_BG"], capture_output=True, text=True).stdout.strip().splitlines():
+                        subprocess.run(["xdotool", "windowlower", wid], capture_output=True)
+                break
 
     def play_item(self, item: dict, muted: bool = False, volume: int = 65, eq_gains=None):
         media_path = os.path.abspath(item["path"])
         if not os.path.exists(media_path):
             raise FileNotFoundError(f"Media not found: {media_path}")
-
-        self.current_item = item
-        self.paused = False
-        self.is_video_mode = False
+        self.current_item = item; self.paused = False
         if eq_gains is not None:
             self.eq_gains = list(eq_gains)
-
-        thumb_path = item.get("thumb", "")
-        if thumb_path:
-            self._set_static_wallpaper(thumb_path)
-
+        if item.get("thumb"):
+            self._set_static_wallpaper(item["thumb"])
         audio_only = is_audio_only(media_path)
         af_arg = self._build_af_string(self.eq_gains)
         vol = 0 if muted else max(0, min(100, int(volume)))
-
-        # Reuse existing video mpv window via IPC so switching videos NEVER pops up a new window
-        if not audio_only and getattr(self, "is_video_mode", False) and self.mpv_process and self.mpv_process.poll() is None and os.path.exists(self.IPC_SOCK):
-            self._send_ipc(["loadfile", media_path, "replace"])
-            self._send_ipc(["set_property", "pause", False])
-            self._send_ipc(["set_property", "mute", bool(muted)])
-            self._send_ipc(["set_property", "volume", vol])
-            self._send_ipc(["set_property", "af", af_arg])
-            self.is_video_mode = True
+        if not audio_only and self.is_video_mode and self.mpv_process and self.mpv_process.poll() is None and (IS_WIN or os.path.exists(self.IPC_SOCK)):
+            for cmd in (["loadfile", media_path, "replace"], ["set_property", "pause", False], ["set_property", "mute", bool(muted)], ["set_property", "volume", vol], ["set_property", "af", af_arg]):
+                self._send_ipc(cmd)
             self._pin_video_below_windows()
             return
-
         self.stop()
-
-        if os.path.exists(self.IPC_SOCK):
-            try:
-                os.remove(self.IPC_SOCK)
-            except OSError:
-                pass
-
-        if not shutil.which("mpv"):
-            raise RuntimeError("mpv is not installed. Run: sudo apt install mpv")
-
-        mpv_cmd = [
-            "mpv",
-            "--hwdec=auto",
-            "--loop-file=inf",
-            "--no-terminal",
-            f"--input-ipc-server={self.IPC_SOCK}",
-            f"--volume={vol}",
-        ]
-        if af_arg:
-            mpv_cmd.append(f"--af={af_arg}")
-
+        if not IS_WIN and os.path.exists(self.IPC_SOCK):
+            try: os.remove(self.IPC_SOCK)
+            except OSError: pass
+        mpv_bin = _find_bin("mpv")
+        if not mpv_bin:
+            raise RuntimeError("mpv is not installed or missing from bin/.")
+        cmd = [mpv_bin, "--hwdec=auto", "--loop-file=inf", "--no-terminal", f"--input-ipc-server={self.IPC_SOCK}", f"--volume={vol}"]
+        if muted: cmd.append("--mute=yes")
+        if af_arg: cmd.append(f"--af={af_arg}")
+        kw = {"creationflags": 0x08000000} if IS_WIN else {}
         if audio_only:
-            mpv_cmd.extend(["--no-video", media_path])
-            self.mpv_process = subprocess.Popen(mpv_cmd)
+            self.mpv_process = subprocess.Popen(cmd + ["--no-video", media_path], **kw)
+            self.is_video_mode = False
+        elif IS_WIN:
+            w = self._get_windows_workerw()
+            extra = ["--vo=gpu", "--no-border", "--force-window=yes", "--ontop=no", "--no-input-default-bindings", "--keepaspect-window=no"]
+            extra.append(f"--wid={int(w)}" if w else "--geometry=100%x100%+0+0")
+            self.mpv_process = subprocess.Popen(cmd + extra + [media_path], **kw)
+            self.is_video_mode = True
+        elif IS_MAC:
+            self.mpv_process = subprocess.Popen(cmd + ["--vo=gpu", "--window-level=desktop", "--no-border", "--force-window=yes", "--geometry=100%x100%+0+0", "--autofit=100%x100%", "--ontop=no", "--no-input-default-bindings", "--keepaspect-window=no", media_path])
+            self.is_video_mode = True
         else:
-            # Force XWayland (WAYLAND_DISPLAY="") and start minimized so it pins behind windows silently
-            x11_env = os.environ.copy()
-            x11_env.pop("WAYLAND_DISPLAY", None)
-            mpv_cmd.extend([
-                "--vo=gpu",
-                "--gpu-context=x11egl",
-                "--x11-name=carrah-bg-layer",
-                "--title=CARRAH_LIVE_BG",
-                "--no-border",
-                "--force-window=yes",
-                "--geometry=100%x100%+0+0",
-                "--autofit=100%x100%",
-                "--ontop=no",
-                "--no-input-default-bindings",
-                "--keepaspect-window=no",
-                media_path,
-            ])
-            self.mpv_process = subprocess.Popen(mpv_cmd, env=x11_env)
+            env = os.environ.copy(); env.pop("WAYLAND_DISPLAY", None)
+            self.mpv_process = subprocess.Popen(cmd + ["--vo=gpu", "--gpu-context=x11egl", "--x11-name=carrah-bg-layer", "--title=CARRAH_LIVE_BG", "--no-border", "--force-window=yes", "--geometry=100%x100%+0+0", "--autofit=100%x100%", "--ontop=no", "--no-input-default-bindings", "--keepaspect-window=no", media_path], env=env)
             self.is_video_mode = True
             self._pin_video_below_windows()
 
     def toggle_pause(self) -> bool:
-        if not self.current_item:
-            return False
+        if not self.current_item: return False
         self.paused = not self.paused
         self._send_ipc(["set_property", "pause", self.paused])
-
         if self.paused:
-            if not is_audio_only(self.current_item["path"]):
-                subprocess.run(["wmctrl", "-r", "CARRAH_LIVE_BG", "-b", "add,hidden"], capture_output=True, check=False)
-            thumb = self.current_item.get("thumb", "")
-            if thumb:
-                self._set_static_wallpaper(thumb)
+            if not IS_WIN and not IS_MAC and not is_audio_only(self.current_item["path"]):
+                subprocess.run(["wmctrl", "-r", "CARRAH_LIVE_BG", "-b", "add,hidden"], capture_output=True)
+            if self.current_item.get("thumb"): self._set_static_wallpaper(self.current_item["thumb"])
         else:
-            if not is_audio_only(self.current_item["path"]):
-                subprocess.run(["wmctrl", "-r", "CARRAH_LIVE_BG", "-b", "remove,hidden"], capture_output=True, check=False)
+            if not IS_WIN and not IS_MAC and not is_audio_only(self.current_item["path"]):
+                subprocess.run(["wmctrl", "-r", "CARRAH_LIVE_BG", "-b", "remove,hidden"], capture_output=True)
                 self.is_video_mode = True
             self._pin_video_below_windows()
         return self.paused
 
-    def set_mute(self, muted: bool):
-        self._send_ipc(["set_property", "mute", bool(muted)])
-
-    def set_volume(self, volume: int):
-        vol = max(0, min(100, int(volume)))
-        self._send_ipc(["set_property", "volume", vol])
-
+    def set_mute(self, muted: bool): self._send_ipc(["set_property", "mute", bool(muted)])
+    def set_volume(self, volume: int): self._send_ipc(["set_property", "volume", max(0, min(100, int(volume)))])
     def set_equalizer(self, gains: list):
         self.eq_gains = list(gains)
-        af_str = self._build_af_string(self.eq_gains)
-        self._send_ipc(["set_property", "af", af_str])
+        self._send_ipc(["set_property", "af", self._build_af_string(self.eq_gains)])
 
     def stop(self):
-        subprocess.run(["pkill", "-15", "-f", "carrah_mpv.sock"], capture_output=True, check=False)
+        if not IS_WIN: subprocess.run(["pkill", "-15", "-f", "carrah_mpv.sock"], capture_output=True)
         if self.mpv_process and self.mpv_process.poll() is None:
             self.mpv_process.terminate()
-            try:
-                self.mpv_process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                self.mpv_process.kill()
-        self.mpv_process = None
-        self.is_video_mode = False
+            try: self.mpv_process.wait(timeout=2)
+            except subprocess.TimeoutExpired: self.mpv_process.kill()
+        self.mpv_process = None; self.is_video_mode = False

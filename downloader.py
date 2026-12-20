@@ -6,6 +6,18 @@ import re
 import shutil
 import subprocess
 from PyQt6.QtCore import QThread, pyqtSignal
+import sys
+IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+
+def _find_tool(name: str) -> str:
+    base = os.path.dirname(os.path.abspath(__file__))
+    exe = f"{name}.exe" if IS_WIN else name
+    for p in (os.path.join(base, "bin", exe), os.path.expanduser(f"~/.local/bin/{exe}")):
+        if os.path.exists(p):
+            return p
+    return shutil.which(exe) or shutil.which(name) or exe
+
 
 AUDIO_EXTS = (".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma", ".alac", ".aiff", ".aif")
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".wmv", ".flv", ".ts", ".mts", ".m2ts", ".ogv", ".3gp", ".mpg", ".mpeg")
@@ -17,8 +29,8 @@ def is_audio_only(file_path: str) -> bool:
 def _extract_embedded_art(media_path: str, thumb_path: str) -> bool:
     raw_img = thumb_path + ".raw"
     for args in (
-        ["ffmpeg", "-y", "-i", media_path, "-an", "-c:v", "copy", raw_img + ".jpg"],
-        ["ffmpeg", "-y", "-i", media_path, "-map", "0:v", "-frames:v", "1", raw_img + ".png"],
+        [_find_tool("ffmpeg"), "-y", "-i", media_path, "-an", "-c:v", "copy", raw_img + ".jpg"],
+        [_find_tool("ffmpeg"), "-y", "-i", media_path, "-map", "0:v", "-frames:v", "1", raw_img + ".png"],
     ):
         subprocess.run(args, capture_output=True, check=False)
         for ext in (".jpg", ".png"):
@@ -110,7 +122,7 @@ def _generate_styled_cover(media_path: str, thumb_path: str) -> str:
             f.write(b"".join(rows))
 
         subprocess.run(
-            ["ffmpeg", "-y", "-i", ppm_path, "-vf", "scale=1280:720", "-q:v", "2", thumb_path],
+            [_find_tool("ffmpeg"), "-y", "-i", ppm_path, "-vf", "scale=1280:720", "-q:v", "2", thumb_path],
             capture_output=True,
             check=False,
         )
@@ -259,6 +271,7 @@ class DownloadWorker(QThread):
 
         cmd = [
             yt_bin,
+            "--ffmpeg-location", os.path.dirname(_find_tool("ffmpeg")) or ".",
             "--newline",
             "--no-playlist",
             "--no-part",
@@ -287,8 +300,7 @@ class DownloadWorker(QThread):
 
     def run(self):
         try:
-            local_yt = os.path.expanduser("~/.local/bin/yt-dlp")
-            yt_bin = local_yt if os.path.exists(local_yt) else (shutil.which("yt-dlp") or "yt-dlp")
+            yt_bin = _find_tool("yt-dlp")
             os.makedirs(self.library_dir, exist_ok=True)
             out_tmpl = os.path.join(self.library_dir, "%(title).80s [%(id)s].%(ext)s")
 
