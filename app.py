@@ -322,7 +322,7 @@ class CarrahWindow(QMainWindow):
         self.dl_mode_btn.setCheckable(True)
         self.dl_mode_btn.setToolTip("Click to toggle between Live Video (MP4) and Fast Audio + Cover (M4A)")
         self.dl_mode_btn.clicked.connect(self._toggle_dl_mode)
-        self.add_btn = QPushButton("Download & Add")
+        self.add_btn = QPushButton("+ Download")
         self.add_btn.clicked.connect(self.start_download)
 
         self.search_input = QLineEdit()
@@ -437,23 +437,22 @@ class CarrahWindow(QMainWindow):
         self.vol_slider.valueChanged.connect(self.change_volume)
 
         footer_box = QVBoxLayout()
-        footer_box.setSpacing(6)
+        footer_box.setSpacing(4)
         transport_row = QHBoxLayout()
         transport_row.setSpacing(8)
         transport_row.addWidget(self.start_btn)
         transport_row.addWidget(self.pause_btn)
         transport_row.addWidget(self.stop_btn)
-        transport_row.addWidget(self.now_playing, 1)
+        transport_row.addStretch(1)
+        transport_row.addWidget(eq_frame)
+        transport_row.addStretch(1)
         transport_row.addWidget(self.mute_btn)
         transport_row.addWidget(vol_lbl)
         transport_row.addWidget(self.vol_slider)
 
-        eq_row = QHBoxLayout()
-        eq_row.addWidget(eq_frame)
-        eq_row.addStretch()
-
+        self.now_playing.setAlignment(Qt.AlignmentFlag.AlignCenter)
         footer_box.addLayout(transport_row)
-        footer_box.addLayout(eq_row)
+        footer_box.addWidget(self.now_playing)
         root.addLayout(footer_box)
 
     def apply_theme(self, color_name: str):
