@@ -233,7 +233,7 @@ class DownloadWorker(QThread):
     def __init__(self, url: str, library_dir: str, audio_only_mode: bool = False):
         super().__init__()
         clean_url = url.strip()
-        if "https://youtube.com" in clean_url and "&list=" in clean_url:
+        if "youtube.com" in clean_url and "&list=" in clean_url:
             clean_url = clean_url.split("&list=")[0]
         elif "youtu.be/" in clean_url and "?list=" in clean_url:
             clean_url = clean_url.split("?list=")[0]
@@ -243,15 +243,30 @@ class DownloadWorker(QThread):
 
     def _run_yt_cmd(self, yt_bin: str, out_tmpl: str, extra_args: list):
         if self.audio_only_mode:
-            fmt_args = ["-f", "ba[ext=m4a]/ba/b", "--extract-audio", "--audio-format", "m4a", "--embed-thumbnail"]
+            fmt_args = [
+                "-f", "bestaudio/best",
+                "--extract-audio",
+                "--audio-format", "m4a",
+                "--embed-thumbnail",
+            ]
         else:
-            fmt_args = ["-S", "vcodec:h264,res:720,acodec:m4a", "-f", "bv*[height<=720]+ba/b[height<=720]/b", "--merge-output-format", "mp4", "--embed-thumbnail"]
+            fmt_args = [
+                "-S", "res:1080,vcodec:h264,acodec:m4a",
+                "-f", "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+                "--merge-output-format", "mp4",
+                "--embed-thumbnail",
+            ]
 
         cmd = [
-            yt_bin, "--newline", "--no-playlist",
+            yt_bin,
+            "--newline",
+            "--no-playlist",
+            "--no-part",
+            "--force-overwrites",
             *fmt_args,
             *extra_args,
-            "-o", out_tmpl, self.url,
+            "-o", out_tmpl,
+            self.url,
         ]
         proc = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
@@ -291,28 +306,33 @@ class DownloadWorker(QThread):
 
             js_args = []
             if shutil.which("deno"):
-                js_args = ["--js-runtimes", "deno"]
+                js_args = ["--js-runtimes", "deno", "--remote-components", "ejs:github"]
             elif shutil.which("node"):
-                js_args = ["--js-runtimes", "node"]
+                js_args = ["--js-runtimes", "node", "--remote-components", "ejs:github"]
 
+            # 1. Native yt-dlp default (auto-uses visionos/default cleanly without stale overrides)
+            # 2. Explicit visionos + web_safari fallback
+            # 3. JS runtime + EJS challenge solver
+            # 4. Authenticated browser session fallback
             attempts = [
-                [*js_args, "--extractor-args", "youtube:player_client=android_vr,web_safari"],
-                [*js_args, "--extractor-args", "youtube:player_client=mweb,web"],
+                [],
+                ["--extractor-args", "youtube:player_client=visionos,web_safari,default"],
             ]
+            if js_args:
+                attempts.append(js_args)
             if browser:
-                attempts.append([*js_args, "--cookies-from-browser", browser])
-            attempts.append([*js_args])
+                attempts.append(["--cookies-from-browser", browser])
 
-            last_err = ""
+            first_err = ""
             for extra in attempts:
                 rc, err = self._run_yt_cmd(yt_bin, out_tmpl, extra)
                 if rc == 0:
                     self.progress.emit(100, "Saved to library!")
                     self.finished_ok.emit("Download complete")
                     return
-                if err:
-                    last_err = err
+                if err and not first_err:
+                    first_err = err
 
-            self.failed.emit(last_err or "yt-dlp failed to download this URL.")
+            self.failed.emit(first_err or "yt-dlp failed to download this URL.")
         except Exception as exc:
             self.failed.emit(str(exc))
