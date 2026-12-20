@@ -336,3 +336,65 @@ class DownloadWorker(QThread):
             self.failed.emit(first_err or "yt-dlp failed to download this URL.")
         except Exception as exc:
             self.failed.emit(str(exc))
+
+
+class UpdateYtDlpWorker(QThread):
+    progress = pyqtSignal(int, str)
+    finished_ok = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    def run(self):
+        try:
+            self.progress.emit(20, "Clearing yt-dlp player cache...")
+            cache_dir = os.path.expanduser("~/.cache/yt-dlp")
+            if os.path.isdir(cache_dir):
+                shutil.rmtree(cache_dir, ignore_errors=True)
+
+            local_bin_dir = os.path.expanduser("~/.local/bin")
+            os.makedirs(local_bin_dir, exist_ok=True)
+            local_yt = os.path.join(local_bin_dir, "yt-dlp")
+
+            if os.path.exists(local_yt) and os.path.getsize(local_yt) > 1000000 and os.access(local_yt, os.W_OK):
+                self.progress.emit(60, "Updating standalone yt-dlp binary...")
+                res = subprocess.run(
+                    [local_yt, "-U", "--rm-cache-dir"],
+                    capture_output=True, text=True, timeout=60, check=False
+                )
+                if res.returncode == 0:
+                    ver = subprocess.run([local_yt, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+                    self.progress.emit(100, f"yt-dlp ready ({ver})")
+                    self.finished_ok.emit(f"yt-dlp updated ({ver})")
+                    return
+
+            self.progress.emit(50, "Checking for latest yt-dlp via pip...")
+            pip_res = subprocess.run(
+                ["python3", "-m", "pip", "install", "--user", "--upgrade", "--break-system-packages", "yt-dlp"],
+                capture_output=True, text=True, timeout=45, check=False
+            )
+            yt_cmd = local_yt if os.path.exists(local_yt) else (shutil.which("yt-dlp") or "yt-dlp")
+            if pip_res.returncode == 0:
+                ver = subprocess.run([yt_cmd, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+                self.progress.emit(100, f"yt-dlp ready ({ver})")
+                self.finished_ok.emit(f"yt-dlp updated ({ver})")
+                return
+
+            self.progress.emit(70, "Downloading latest yt-dlp Linux binary...")
+            tmp_yt = local_yt + ".tmp"
+            url = "/".join(["https://github.com", "yt-dlp", "yt-dlp", "releases", "latest", "download", "yt-dlp_linux"])
+            dl = subprocess.run(
+                ["curl", "--connect-timeout", "10", "--max-time", "60", "-fsSL", "-o", tmp_yt, url],
+                capture_output=True, text=True, check=False
+            )
+            if dl.returncode != 0 or not os.path.exists(tmp_yt) or os.path.getsize(tmp_yt) < 1000000:
+                if os.path.exists(tmp_yt):
+                    os.remove(tmp_yt)
+                self.failed.emit("Could not update yt-dlp (check network).")
+                return
+
+            os.chmod(tmp_yt, 0o755)
+            os.replace(tmp_yt, local_yt)
+            ver = subprocess.run([local_yt, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+            self.progress.emit(100, f"yt-dlp ready ({ver})")
+            self.finished_ok.emit(f"yt-dlp updated ({ver})")
+        except Exception as exc:
+            self.failed.emit(str(exc))

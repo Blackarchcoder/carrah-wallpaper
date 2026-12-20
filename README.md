@@ -1,4 +1,4 @@
-# CARRAH — Live Music & Wallpaper for Linux OS (v1.0.4)
+# CARRAH — Live Music & Wallpaper for Linux OS (v1.0.5)
 
 **Dedicated to Carole (Mom) & Tarrah (Sister)**
 
@@ -9,7 +9,7 @@ CARRAH is a lightweight, native Linux live wallpaper and ambient music studio bu
 ---
 
 ## Included "Batteries-Included" Starter Pack (7 Tracks)
-No empty library on first launch—CARRAH v1.0.4 ships with **7 loudness-normalized (`-16 LUFS`) live wallpapers and cello pieces** ready to play out of the box:
+No empty library on first launch—CARRAH v1.0.5 ships with **7 loudness-normalized (`-16 LUFS`) live wallpapers and cello pieces** ready to play out of the box:
 
 1. **Cozy Hearth Fireplace (Crackling Wood)** — Full-screen 1080p seamless hearth loop
 2. **Roaring Stone Fireplace (Deep Hearth)** — Warm ambient flame roar and crackle
@@ -32,16 +32,16 @@ No empty library on first launch—CARRAH v1.0.4 ships with **7 loudness-normali
 ## Installation (Ubuntu / Debian & Linux)
 
 ### Option 1: Debian / Ubuntu `.deb` Package (Recommended)
-Download `carrah-wallpaper_1.0.4_all.deb` from the **[Releases](https://github.com/Blackarchcoder/carrah-wallpaper/releases)** page and install:
+Download `carrah-wallpaper_1.0.5_all.deb` from the **[Releases](https://github.com/Blackarchcoder/carrah-wallpaper/releases)** page and install:
 ```bash
-sudo apt install ./carrah-wallpaper_1.0.4_all.deb
+sudo apt install ./carrah-wallpaper_1.0.5_all.deb
 ```
 
 ### Option 2: Portable Linux Bundle (`.tar.gz`)
-Download `carrah-wallpaper-1.0.4-linux.tar.gz` from **[Releases](https://github.com/Blackarchcoder/carrah-wallpaper/releases)**, extract, and run the installer:
+Download `carrah-wallpaper-1.0.5-linux.tar.gz` from **[Releases](https://github.com/Blackarchcoder/carrah-wallpaper/releases)**, extract, and run the installer:
 ```bash
-tar -xzf carrah-wallpaper-1.0.4-linux.tar.gz
-cd carrah-wallpaper-1.0.4-linux
+tar -xzf carrah-wallpaper-1.0.5-linux.tar.gz
+cd carrah-wallpaper-1.0.5-linux
 chmod +x install.sh && ./install.sh
 ```
 

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (
     QLineEdit, QPushButton, QLabel, QScrollArea, QGridLayout,
     QFrame, QProgressBar, QComboBox, QSlider, QMessageBox, QFileDialog, QSystemTrayIcon, QMenu, QSizePolicy,
 )
-from downloader import scan_library, save_metadata, import_local_files, DownloadWorker
+from downloader import UpdateYtDlpWorker, scan_library, save_metadata, import_local_files, DownloadWorker
 from wallpaper_engine import WallpaperEngine
 
 import shutil
@@ -306,12 +306,17 @@ class CarrahWindow(QMainWindow):
         self.scan_btn.setToolTip("Scan Library & Refresh Thumbnails")
         self.scan_btn.clicked.connect(self.refresh_library)
 
+        self.update_yt_btn = QPushButton("Update yt-dlp")
+        self.update_yt_btn.setToolTip("Clear YouTube cache & update yt-dlp engine to latest release")
+        self.update_yt_btn.clicked.connect(self.start_yt_update)
+
         tools_row.addWidget(theme_lbl)
         tools_row.addLayout(self.theme_btns)
         tools_row.addStretch()
         tools_row.addWidget(self.import_btn)
         tools_row.addWidget(self.import_folder_btn)
         tools_row.addWidget(self.scan_btn)
+        tools_row.addWidget(self.update_yt_btn)
         root.addLayout(tools_row)
 
         # URL Download Bar + Live Library Search Bar
@@ -689,6 +694,29 @@ class CarrahWindow(QMainWindow):
             self.dl_mode_btn.setText("Mode: Audio (Fast)")
         else:
             self.dl_mode_btn.setText("Mode: Video (MP4)")
+
+    def start_yt_update(self):
+        self.update_yt_btn.setEnabled(False)
+        self.add_btn.setEnabled(False)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setFormat("Updating yt-dlp & clearing cache...")
+        self.yt_worker = UpdateYtDlpWorker()
+        self.yt_worker.progress.connect(self.on_download_progress)
+        self.yt_worker.finished_ok.connect(self.on_yt_update_done)
+        self.yt_worker.failed.connect(self.on_yt_update_error)
+        self.yt_worker.start()
+
+    def on_yt_update_done(self, msg: str):
+        self.update_yt_btn.setEnabled(True)
+        self.add_btn.setEnabled(True)
+        self.progress_bar.setValue(100)
+        self.progress_bar.setFormat(f"Ready — {msg}")
+
+    def on_yt_update_error(self, err: str):
+        self.update_yt_btn.setEnabled(True)
+        self.add_btn.setEnabled(True)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setFormat(f"yt-dlp update failed: {err}")
 
     def start_download(self):
         url = self.url_input.text().strip()
