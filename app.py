@@ -167,7 +167,8 @@ class CarrahWindow(QMainWindow):
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
         self._setup_tray(icon_path)
-        self.resize(1180, 790)
+        self.setMinimumSize(540, 420)
+        self.resize(880, 620)
 
         self.engine = WallpaperEngine()
         self.data = {
@@ -239,46 +240,19 @@ class CarrahWindow(QMainWindow):
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
 
-        # Top Header + Theme Swatch Buttons + Library Actions
+        # Row 1: Top Titlebar (Full CARRAH Brand + Subtitle + Window Controls)
         header_row = QHBoxLayout()
         title_box = QHBoxLayout()
         title_box.setSpacing(12)
         self.carrah_logo_lbl = QLabel()
         self.carrah_logo_lbl.setObjectName("CarrahBrand")
         self.carrah_logo_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.carrah_logo_lbl.setMinimumWidth(145)
         self.header_label = QLabel("LIVE MUSIC & WALLPAPER FOR LINUX OS")
         self.header_label.setObjectName("HeaderBanner")
+        self.header_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         title_box.addWidget(self.carrah_logo_lbl)
-        title_box.addWidget(self.header_label, alignment=Qt.AlignmentFlag.AlignVCenter)
-
-        theme_lbl = QLabel("Theme Color:")
-        self.theme_btns = QHBoxLayout()
-        self.theme_btns.setSpacing(6)
-        for cname, hexval in ACCENTS.items():
-            b = QPushButton(cname)
-            b.setStyleSheet(
-                f"color: {hexval}; background-color: #121216; border: 3px solid #881337; "
-                f"border-radius: 5px; padding: 5px 10px; font-weight: bold;"
-            )
-            b.clicked.connect(lambda _checked, c=cname: self.on_theme_changed(c))
-            self.theme_btns.addWidget(b)
-
-        self.import_btn = QPushButton("+ Import Files")
-        self.import_btn.clicked.connect(self.import_files_dialog)
-
-        self.import_folder_btn = QPushButton("+ Import Folder")
-        self.import_folder_btn.clicked.connect(self.import_folder_dialog)
-
-        self.scan_btn = QPushButton("Scan Library")
-        self.scan_btn.clicked.connect(self.refresh_library)
-
-        header_row.addLayout(title_box)
-        header_row.addStretch()
-        header_row.addWidget(theme_lbl)
-        header_row.addLayout(self.theme_btns)
-        header_row.addWidget(self.import_btn)
-        header_row.addWidget(self.import_folder_btn)
-        header_row.addWidget(self.scan_btn)
+        title_box.addWidget(self.header_label, 1, alignment=Qt.AlignmentFlag.AlignVCenter)
 
         win_ctrl_box = QHBoxLayout()
         win_ctrl_box.setSpacing(4)
@@ -301,8 +275,44 @@ class CarrahWindow(QMainWindow):
         win_ctrl_box.addWidget(self.min_btn)
         win_ctrl_box.addWidget(self.max_btn)
         win_ctrl_box.addWidget(self.close_win_btn)
+        header_row.addLayout(title_box, 1)
         header_row.addLayout(win_ctrl_box)
         root.addLayout(header_row)
+
+        # Row 2: Theme Swatch Buttons + Library Actions
+        tools_row = QHBoxLayout()
+        tools_row.setSpacing(6)
+        theme_lbl = QLabel("Theme:")
+        self.theme_btns = QHBoxLayout()
+        self.theme_btns.setSpacing(5)
+        for cname, hexval in ACCENTS.items():
+            b = QPushButton(cname)
+            b.setStyleSheet(
+                f"color: {hexval}; background-color: #121216; border: 2px solid #881337; "
+                f"border-radius: 5px; padding: 4px 8px; font-weight: bold;"
+            )
+            b.clicked.connect(lambda _checked, c=cname: self.on_theme_changed(c))
+            self.theme_btns.addWidget(b)
+
+        self.import_btn = QPushButton("+ Files")
+        self.import_btn.setToolTip("Import Local Audio/Video Files")
+        self.import_btn.clicked.connect(self.import_files_dialog)
+
+        self.import_folder_btn = QPushButton("+ Folder")
+        self.import_folder_btn.setToolTip("Import Folder into Library")
+        self.import_folder_btn.clicked.connect(self.import_folder_dialog)
+
+        self.scan_btn = QPushButton("Scan")
+        self.scan_btn.setToolTip("Scan Library & Refresh Thumbnails")
+        self.scan_btn.clicked.connect(self.refresh_library)
+
+        tools_row.addWidget(theme_lbl)
+        tools_row.addLayout(self.theme_btns)
+        tools_row.addStretch()
+        tools_row.addWidget(self.import_btn)
+        tools_row.addWidget(self.import_folder_btn)
+        tools_row.addWidget(self.scan_btn)
+        root.addLayout(tools_row)
 
         # URL Download Bar + Live Library Search Bar
         action_row = QHBoxLayout()
@@ -316,7 +326,8 @@ class CarrahWindow(QMainWindow):
         self.add_btn.clicked.connect(self.start_download)
 
         self.search_input = QLineEdit()
-        self.search_input.setFixedWidth(290)
+        self.search_input.setMinimumWidth(130)
+        self.search_input.setMaximumWidth(260)
         self.search_input.setPlaceholderText("Search library thumbnails...")
         self.search_input.textChanged.connect(self.populate_grid)
 
@@ -359,7 +370,7 @@ class CarrahWindow(QMainWindow):
         self.stop_btn.clicked.connect(self.stop_playback)
 
         self.now_playing = QLabel("Active: None")
-        self.now_playing.setMaximumWidth(240)
+        self.now_playing.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
         # Compact 5-Band EQ
         eq_frame = QFrame()
@@ -425,16 +436,25 @@ class CarrahWindow(QMainWindow):
         self.vol_slider.setValue(self.data.get("volume", 65))
         self.vol_slider.valueChanged.connect(self.change_volume)
 
-        footer.addWidget(self.start_btn)
-        footer.addWidget(self.pause_btn)
-        footer.addWidget(self.stop_btn)
-        footer.addWidget(self.now_playing)
-        footer.addStretch()
-        footer.addWidget(eq_frame)
-        footer.addWidget(self.mute_btn)
-        footer.addWidget(vol_lbl)
-        footer.addWidget(self.vol_slider)
-        root.addLayout(footer)
+        footer_box = QVBoxLayout()
+        footer_box.setSpacing(6)
+        transport_row = QHBoxLayout()
+        transport_row.setSpacing(8)
+        transport_row.addWidget(self.start_btn)
+        transport_row.addWidget(self.pause_btn)
+        transport_row.addWidget(self.stop_btn)
+        transport_row.addWidget(self.now_playing, 1)
+        transport_row.addWidget(self.mute_btn)
+        transport_row.addWidget(vol_lbl)
+        transport_row.addWidget(self.vol_slider)
+
+        eq_row = QHBoxLayout()
+        eq_row.addWidget(eq_frame)
+        eq_row.addStretch()
+
+        footer_box.addLayout(transport_row)
+        footer_box.addLayout(eq_row)
+        root.addLayout(footer_box)
 
     def apply_theme(self, color_name: str):
         accent = ACCENTS.get(color_name, "#c026d3")
@@ -719,7 +739,10 @@ class CarrahWindow(QMainWindow):
             self.showMaximized()
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton and event.position().y() <= 64:
+        if event.button() == Qt.MouseButton.LeftButton and event.position().y() <= 110:
+            if self.windowHandle() and self.windowHandle().startSystemMove():
+                event.accept()
+                return
             self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
             event.accept()
 
