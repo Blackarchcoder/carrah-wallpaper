@@ -55,7 +55,7 @@ def _extract_embedded_art(media_path: str, thumb_path: str) -> bool:
             if os.path.exists(cand) and os.path.getsize(cand) > 0:
                 subprocess.run(
                     [
-                        "ffmpeg", "-y", "-i", cand,
+                        _find_tool("ffmpeg"), "-y", "-i", cand,
                         "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#090906",
                         "-q:v", "2", thumb_path,
                     ],
@@ -81,7 +81,7 @@ def _extract_embedded_art(media_path: str, thumb_path: str) -> bool:
                 out.write(header[jpg_start : jpg_end + 2])
             subprocess.run(
                 [
-                    "ffmpeg", "-y", "-i", raw_jpg,
+                    _find_tool("ffmpeg"), "-y", "-i", raw_jpg,
                     "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#090906",
                     "-q:v", "2", thumb_path,
                 ],
@@ -168,7 +168,7 @@ def ensure_thumbnail(media_path: str, thumb_dir: str) -> str:
         for seek in ("00:00:05", "00:00:01", "00:00:00"):
             subprocess.run(
                 [
-                    "ffmpeg", "-y", "-ss", seek, "-i", media_path,
+                    _find_tool("ffmpeg"), "-y", "-ss", seek, "-i", media_path,
                     "-vframes", "1",
                     "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#090906",
                     "-q:v", "2", thumb_path,
@@ -310,7 +310,7 @@ class DownloadWorker(QThread):
             if m:
                 pct = int(float(m.group(1)))
                 self.progress.emit(pct, f"Downloading... {pct}%")
-            elif "Merging formats" in line or "ExtractAudio" in line or "ffmpeg" in line:
+            elif "Merging formats" in line or "ExtractAudio" in line or _find_tool("ffmpeg") in line:
                 self.progress.emit(99, "Finalizing media & cover art...")
         proc.wait()
         return proc.returncode, last_err

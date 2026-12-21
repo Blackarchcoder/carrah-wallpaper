@@ -184,7 +184,10 @@ class WallpaperEngine:
         self._send_ipc(["set_property", "af", self._build_af_string(self.eq_gains)])
 
     def stop(self):
-        if not IS_WIN: subprocess.run(["pkill", "-15", "-f", "carrah_mpv.sock"], capture_output=True)
+        if IS_WIN:
+            subprocess.run(["taskkill", "/F", "/T", "/IM", "mpv.exe"], capture_output=True, **_win_subproc_kwargs())
+        else:
+            subprocess.run(["pkill", "-15", "-f", "carrah_mpv.sock"], capture_output=True)
         if self.mpv_process and self.mpv_process.poll() is None:
             self.mpv_process.terminate()
             try: self.mpv_process.wait(timeout=2)
