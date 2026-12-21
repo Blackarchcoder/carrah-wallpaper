@@ -10,6 +10,14 @@ import sys
 IS_WIN = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
 
+def _win_kw():
+    if os.name != "nt":
+        return {}
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0
+    return {"startupinfo": si, "creationflags": 0x08000000}
+
 def _find_tool(name: str) -> str:
     base = os.path.dirname(os.path.abspath(__file__))
     exe = f"{name}.exe" if IS_WIN else name
@@ -32,11 +40,11 @@ def _extract_embedded_art(media_path: str, thumb_path: str) -> bool:
         [_find_tool("ffmpeg"), "-y", "-i", media_path, "-an", "-c:v", "copy", raw_img + ".jpg"],
         [_find_tool("ffmpeg"), "-y", "-i", media_path, "-map", "0:v", "-frames:v", "1", raw_img + ".png"],
     ):
-        subprocess.run(args, capture_output=True, check=False)
+        subprocess.run(**_win_kw(), args, capture_output=True, check=False)
         for ext in (".jpg", ".png"):
             cand = raw_img + ext
             if os.path.exists(cand) and os.path.getsize(cand) > 0:
-                subprocess.run(
+                subprocess.run(**_win_kw(), 
                     [
                         "ffmpeg", "-y", "-i", cand,
                         "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#090906",
@@ -62,7 +70,7 @@ def _extract_embedded_art(media_path: str, thumb_path: str) -> bool:
             raw_jpg = thumb_path + ".apic.jpg"
             with open(raw_jpg, "wb") as out:
                 out.write(header[jpg_start : jpg_end + 2])
-            subprocess.run(
+            subprocess.run(**_win_kw(), 
                 [
                     "ffmpeg", "-y", "-i", raw_jpg,
                     "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#090906",
@@ -121,7 +129,7 @@ def _generate_styled_cover(media_path: str, thumb_path: str) -> str:
             f.write(f"P6\n{w} {h}\n255\n".encode("ascii"))
             f.write(b"".join(rows))
 
-        subprocess.run(
+        subprocess.run(**_win_kw(), 
             [_find_tool("ffmpeg"), "-y", "-i", ppm_path, "-vf", "scale=1280:720", "-q:v", "2", thumb_path],
             capture_output=True,
             check=False,
@@ -149,7 +157,7 @@ def ensure_thumbnail(media_path: str, thumb_dir: str) -> str:
         return _generate_styled_cover(media_path, thumb_path)
     else:
         for seek in ("00:00:05", "00:00:01", "00:00:00"):
-            subprocess.run(
+            subprocess.run(**_win_kw(), 
                 [
                     "ffmpeg", "-y", "-ss", seek, "-i", media_path,
                     "-vframes", "1",
@@ -281,7 +289,7 @@ class DownloadWorker(QThread):
             "-o", out_tmpl,
             self.url,
         ]
-        proc = subprocess.Popen(
+        proc = subprocess.Popen(**_win_kw(), 
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
         )
         pct_re = re.compile(r"\[download\]\s+(\d+(?:\.\d+)?)%")
@@ -368,24 +376,24 @@ class UpdateYtDlpWorker(QThread):
 
             if os.path.exists(local_yt) and os.path.getsize(local_yt) > 1000000 and os.access(local_yt, os.W_OK):
                 self.progress.emit(60, "Updating standalone yt-dlp binary...")
-                res = subprocess.run(
+                res = subprocess.run(**_win_kw(), 
                     [local_yt, "-U", "--rm-cache-dir"],
                     capture_output=True, text=True, timeout=60, check=False
                 )
                 if res.returncode == 0:
-                    ver = subprocess.run([local_yt, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+                    ver = subprocess.run(**_win_kw(), [local_yt, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
                     self.progress.emit(100, f"yt-dlp ready ({ver})")
                     self.finished_ok.emit(f"yt-dlp updated ({ver})")
                     return
 
             self.progress.emit(50, "Checking for latest yt-dlp via pip...")
-            pip_res = subprocess.run(
+            pip_res = subprocess.run(**_win_kw(), 
                 ["python3", "-m", "pip", "install", "--user", "--upgrade", "--break-system-packages", "yt-dlp"],
                 capture_output=True, text=True, timeout=45, check=False
             )
             yt_cmd = local_yt if os.path.exists(local_yt) else (shutil.which("yt-dlp") or "yt-dlp")
             if pip_res.returncode == 0:
-                ver = subprocess.run([yt_cmd, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+                ver = subprocess.run(**_win_kw(), [yt_cmd, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
                 self.progress.emit(100, f"yt-dlp ready ({ver})")
                 self.finished_ok.emit(f"yt-dlp updated ({ver})")
                 return
@@ -393,7 +401,7 @@ class UpdateYtDlpWorker(QThread):
             self.progress.emit(70, "Downloading latest yt-dlp Linux binary...")
             tmp_yt = local_yt + ".tmp"
             url = "/".join(["https://github.com", "yt-dlp", "yt-dlp", "releases", "latest", "download", "yt-dlp_linux"])
-            dl = subprocess.run(
+            dl = subprocess.run(**_win_kw(), 
                 ["curl", "--connect-timeout", "10", "--max-time", "60", "-fsSL", "-o", tmp_yt, url],
                 capture_output=True, text=True, check=False
             )
@@ -405,7 +413,7 @@ class UpdateYtDlpWorker(QThread):
 
             os.chmod(tmp_yt, 0o755)
             os.replace(tmp_yt, local_yt)
-            ver = subprocess.run([local_yt, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+            ver = subprocess.run(**_win_kw(), [local_yt, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
             self.progress.emit(100, f"yt-dlp ready ({ver})")
             self.finished_ok.emit(f"yt-dlp updated ({ver})")
         except Exception as exc:

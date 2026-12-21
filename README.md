@@ -54,7 +54,7 @@ carrah
 ---
 
 ### Option 3: Windows 10 / 11 (64-bit)
-Download [Carrah-1.0.5-Windows-x64.zip](https://github.com/Blackarchcoder/carrah-wallpaper/releases/download/v1.0.5/Carrah-1.0.5-Windows-x64.zip), extract the folder, and double-click **`Carrah.exe`** (Python, PyQt6, `mpv`, `ffmpeg`, `yt-dlp`, and all 7 starter tracks are pre-bundled).
+Download [Carrah-1.0.5-Windows-x64.zip](https://github.com/Blackarchcoder/carrah-wallpaper/releases/download/v1.0.5/Carrah-1.0.5-Windows-x64.zip), extract the folder, and double-click **`Launch Carrah.vbs`** (Python, PyQt6, `mpv`, `ffmpeg`, `yt-dlp`, and all 7 starter tracks are pre-bundled).
 
 ### Option 4: macOS (Apple Silicon & Intel)
 Download [Carrah-1.0.5-macOS.zip](https://github.com/Blackarchcoder/carrah-wallpaper/releases/download/v1.0.5/Carrah-1.0.5-macOS.zip), extract the folder, and double-click **`Install & Launch Carrah.command`**.

@@ -12,6 +12,14 @@ def _find_bin(name: str) -> str:
             return p
     return shutil.which(exe) or shutil.which(name) or ""
 
+def _win_subproc_kwargs():
+    if not IS_WIN:
+        return {}
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0
+    return {"startupinfo": si, "creationflags": 0x08000000}
+
 class WallpaperEngine:
     IPC_SOCK = r"\\.\pipe\carrah_mpv" if IS_WIN else "/tmp/carrah_mpv.sock"
     EQ_FREQS = [60, 230, 910, 4000, 14000]
@@ -35,6 +43,8 @@ class WallpaperEngine:
                 return None
             res = ctypes.c_ulong()
             u32.SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, 0x0, 1000, ctypes.byref(res))
+            u32.SendMessageTimeoutW(progman, 0x052C, 0x0, 0x0, 0x0, 1000, ctypes.byref(res))
+            time.sleep(0.05)
             holder = []
             @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
             def cb(hwnd, _lp):
@@ -133,9 +143,9 @@ class WallpaperEngine:
         cmd = [mpv_bin, "--hwdec=auto", "--loop-file=inf", "--no-terminal", f"--input-ipc-server={self.IPC_SOCK}", f"--volume={vol}"]
         if muted: cmd.append("--mute=yes")
         if af_arg: cmd.append(f"--af={af_arg}")
-        kw = {"creationflags": 0x08000000} if IS_WIN else {}
+        kw = _win_subproc_kwargs()
         if audio_only:
-            self.mpv_process = subprocess.Popen(cmd + ["--no-video", media_path], **kw)
+            self.mpv_process = subprocess.Popen(cmd + ["--no-video", "--force-window=no", media_path], **kw)
             self.is_video_mode = False
         elif IS_WIN:
             w = self._get_windows_workerw()
