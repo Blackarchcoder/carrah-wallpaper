@@ -21,11 +21,11 @@ def _win_subproc_kwargs():
     return {"startupinfo": si, "creationflags": 0x08000000}
 
 class WallpaperEngine:
-    IPC_SOCK = r"\\.\pipe\carrah_mpv" if IS_WIN else "/tmp/carrah_mpv.sock"
     EQ_FREQS = [60, 230, 910, 4000, 14000]
 
     def __init__(self):
         self.mpv_process = None
+        self.ipc_sock = ""
         self.is_video_mode = False
         self.current_item = None
         self.paused = False
@@ -88,18 +88,22 @@ class WallpaperEngine:
         return "lavfi=[" + ",".join(f"equalizer=f={f}:width_type=q:width=1.2:g={float(g):.1f}" for f, g in zip(self.EQ_FREQS, gains)) + "]"
 
     def _send_ipc(self, command: list):
+        if not self.ipc_sock:
+            return
         payload = (json.dumps({"command": command}) + "\n").encode("utf-8")
         if IS_WIN:
-            try:
-                with open(self.IPC_SOCK, "r+b", buffering=0) as p:
-                    p.write(payload)
-            except Exception:
-                pass
+            for _ in range(4):
+                try:
+                    with open(self.ipc_sock, "r+b", buffering=0) as p:
+                        p.write(payload)
+                    return
+                except Exception:
+                    time.sleep(0.03)
             return
-        if os.path.exists(self.IPC_SOCK):
+        if os.path.exists(self.ipc_sock):
             try:
                 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                    s.settimeout(0.5); s.connect(self.IPC_SOCK); s.sendall(payload)
+                    s.settimeout(0.5); s.connect(self.ipc_sock); s.sendall(payload)
             except Exception:
                 pass
 
@@ -128,19 +132,18 @@ class WallpaperEngine:
         audio_only = is_audio_only(media_path)
         af_arg = self._build_af_string(self.eq_gains)
         vol = 0 if muted else max(0, min(100, int(volume)))
-        if not audio_only and self.is_video_mode and self.mpv_process and self.mpv_process.poll() is None and (IS_WIN or os.path.exists(self.IPC_SOCK)):
+        if not audio_only and self.is_video_mode and self.mpv_process and self.mpv_process.poll() is None and self.ipc_sock and (IS_WIN or os.path.exists(self.ipc_sock)):
             for cmd in (["loadfile", media_path, "replace"], ["set_property", "pause", False], ["set_property", "mute", bool(muted)], ["set_property", "volume", vol], ["set_property", "af", af_arg]):
                 self._send_ipc(cmd)
             self._pin_video_below_windows()
             return
         self.stop()
-        if not IS_WIN and os.path.exists(self.IPC_SOCK):
-            try: os.remove(self.IPC_SOCK)
-            except OSError: pass
+        ts = int(time.time() * 1000)
+        self.ipc_sock = rf"\\.\pipe\carrah_mpv_{ts}" if IS_WIN else f"/tmp/carrah_mpv_{ts}.sock"
         mpv_bin = _find_bin("mpv")
         if not mpv_bin:
             raise RuntimeError("mpv is not installed or missing from bin/.")
-        cmd = [mpv_bin, "--hwdec=auto", "--loop-file=inf", "--no-terminal", f"--input-ipc-server={self.IPC_SOCK}", f"--volume={vol}"]
+        cmd = [mpv_bin, "--hwdec=auto", "--loop-file=inf", "--no-terminal", f"--input-ipc-server={self.ipc_sock}", f"--volume={vol}"]
         if muted: cmd.append("--mute=yes")
         if af_arg: cmd.append(f"--af={af_arg}")
         kw = _win_subproc_kwargs()
@@ -187,7 +190,10 @@ class WallpaperEngine:
         if IS_WIN:
             subprocess.run(["taskkill", "/F", "/T", "/IM", "mpv.exe"], capture_output=True, **_win_subproc_kwargs())
         else:
-            subprocess.run(["pkill", "-15", "-f", "carrah_mpv.sock"], capture_output=True)
+            subprocess.run(["pkill", "-15", "-f", "carrah_mpv_"], capture_output=True)
+            for s in glob.glob("/tmp/carrah_mpv_*.sock"):
+                try: os.remove(s)
+                except OSError: pass
         if self.mpv_process and self.mpv_process.poll() is None:
             self.mpv_process.terminate()
             try: self.mpv_process.wait(timeout=2)
