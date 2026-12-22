@@ -320,10 +320,9 @@ class DownloadWorker(QThread):
             yt_bin = _find_tool("yt-dlp")
             os.makedirs(self.library_dir, exist_ok=True)
             raw_u = self.url.strip()
-            if "http://" in raw_u[8:] or "https://" in raw_u[8:]:
-                found = re.findall(r"https?://[^\s]+", raw_u)
-                if found:
-                    raw_u = found[-1]
+            parts = [p for p in re.split(r"(?=https?://)", raw_u) if p.strip()]
+            if parts:
+                raw_u = parts[-1].strip()
             self.url = raw_u
             out_tmpl = os.path.join(self.library_dir, "%(title).80s [%(id)s].%(ext)s")
 
