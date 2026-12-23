@@ -26,6 +26,7 @@ def _ask_text_ontop(parent, title: str, label: str, password: bool = False):
     dlg = QInputDialog(parent)
     dlg.setWindowTitle(title)
     dlg.setLabelText(label)
+    dlg.setMinimumWidth(360)
     dlg.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
     if password:
         dlg.setTextEchoMode(QLineEdit.EchoMode.Password)
