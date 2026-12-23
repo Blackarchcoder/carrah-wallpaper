@@ -61,6 +61,8 @@ Download [Carrah-1.1.2-Windows-x64.zip](https://github.com/Blackarchcoder/carrah
 ### Option 4: macOS (Apple Silicon & Intel)
 Download [Carrah-1.1.2-macOS.zip](https://github.com/Blackarchcoder/carrah-wallpaper/releases/download/v1.1.2/Carrah-1.1.2-macOS.zip), extract the folder, and double-click **`Install & Launch Carrah.command`**.
 
+- **First-Launch Gatekeeper Note (Unsigned Open-Source Build):** If macOS says *"cannot be opened because it is from an unidentified developer"*, click **OK**, open **System Settings -> Privacy & Security**, scroll down and click **Open Anyway** (or run `xattr -cr /path/to/Carrah-1.1.2-macOS` in Terminal).
+
 ## Bug Reports, Install Help & Questions
 - **GitHub Issues:** Open an issue in the **[Issues](https://github.com/Blackarchcoder/carrah-wallpaper/issues)** tab with your Linux distro, desktop environment (X11/Wayland), and terminal output.
 - **Direct Email:** `carrah.dev@proton.me`
