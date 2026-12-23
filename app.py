@@ -669,11 +669,11 @@ class CarrahWindow(QMainWindow):
         pin_hash = pmeta.get("pin_hash", "")
         if not pin_hash:
             return True
-        entered, ok = QInputDialog.getText(self, "CARRAH Library Lock", f"Enter PIN for '{profile_name}' to {reason}:", QLineEdit.EchoMode.Password)
+        entered, ok = QInputDialog.getText(None, "CARRAH Library Lock", f"Enter PIN for '{profile_name}' to {reason}:", QLineEdit.EchoMode.Password)
         if not ok:
             return False
         if _hash_pin(entered.strip(), pmeta.get("salt", "")) != pin_hash:
-            QMessageBox.warning(self, "Incorrect PIN", "That PIN did not match.")
+            QMessageBox.warning(None, "Incorrect PIN", "That PIN did not match.")
             return False
         return True
 
@@ -703,7 +703,7 @@ class CarrahWindow(QMainWindow):
                 pass
         self.refresh_library()
     def create_profile_dialog(self):
-        name, ok = QInputDialog.getText(self, "New CARRAH Profile", "Profile name (e.g., Mom, Teen, Kids):")
+        name, ok = QInputDialog.getText(None, "New CARRAH Profile", "Profile name (e.g., Mom, Teen, Kids):")
         if not ok or not name.strip():
             return
         clean = re.sub(r"[^A-Za-z0-9 _-]", "", name).strip()
@@ -714,7 +714,9 @@ class CarrahWindow(QMainWindow):
         self.profiles_cfg["active"] = clean
         _save_profiles_cfg(self.profiles_cfg)
         self.cur_lib_dir, self.cur_meta_file = _get_profile_paths(clean)
+        self.data = {"theme": self.data.get("theme", "Magenta"), "last_video": "", "muted": False, "volume": 65, "eq": list([0]*5), "items": []}
         self._reload_profile_combo()
+        self.populate_grid()
         self.refresh_library()
 
     def manage_profile_security(self):
@@ -729,7 +731,7 @@ class CarrahWindow(QMainWindow):
         if not chosen:
             return
         if chosen == act_set:
-            pin, ok = QInputDialog.getText(self, "Set Profile PIN", f"Enter 4-8 digit PIN for '{self.active_profile}':", QLineEdit.EchoMode.Password)
+            pin, ok = QInputDialog.getText(None, "Set Profile PIN", f"Enter 4-8 digit PIN for '{self.active_profile}':", QLineEdit.EchoMode.Password)
             if ok and len(pin.strip()) >= 4:
                 salt = secrets.token_hex(8)
                 pmeta["salt"], pmeta["pin_hash"] = salt, _hash_pin(pin.strip(), salt)
@@ -742,7 +744,7 @@ class CarrahWindow(QMainWindow):
             self._reload_profile_combo()
         elif chosen == act_safe:
             if not pmeta.get("safe_mode") and not pmeta.get("pin_hash"):
-                pin, ok = QInputDialog.getText(self, "Parent PIN Required", "Set a Parent PIN to protect Kids Safe Mode:", QLineEdit.EchoMode.Password)
+                pin, ok = QInputDialog.getText(None, "Parent PIN Required", "Set a Parent PIN to protect Kids Safe Mode:", QLineEdit.EchoMode.Password)
                 if not ok or len(pin.strip()) < 4:
                     return
                 salt = secrets.token_hex(8)
@@ -755,7 +757,7 @@ class CarrahWindow(QMainWindow):
         if not self._check_safe_mode_pin("remove a track"):
             return
         path = item.get("path", "")
-        if path and os.path.exists(path) and QMessageBox.question(self, "Remove Track", f"Delete '{item.get('title', 'track')}'?") == QMessageBox.StandardButton.Yes:
+        if path and os.path.exists(path) and QMessageBox.question(None, "Remove Track", f"Delete '{item.get('title', 'track')}'?") == QMessageBox.StandardButton.Yes:
             os.remove(path)
             self.refresh_library()
 
@@ -835,7 +837,7 @@ class CarrahWindow(QMainWindow):
             self.now_playing.setText(f"Looping: {item['title']}")
             self.populate_grid()
         except Exception as exc:
-            QMessageBox.warning(self, "CARRAH Playback Error", str(exc))
+            QMessageBox.warning(None, "CARRAH Playback Error", str(exc))
 
     def start_playback(self):
         if self.active_path and self.engine.paused:
