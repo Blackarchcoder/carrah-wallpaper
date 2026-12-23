@@ -182,7 +182,7 @@ class UpdateCarrahWorker(QThread):
 
     def run(self):
         import py_compile, tempfile, urllib.request
-        base_raw = "https://githubusercontent.com"
+        base_raw = "https://https://githubusercontent.com/Blackarchcoder/carrah-wallpaper/main"
         files = ["app.py", "downloader.py", "wallpaper_engine.py"]
         try:
             with tempfile.TemporaryDirectory(prefix="carrah_upd_") as stage:
