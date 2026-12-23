@@ -1,12 +1,14 @@
+import hashlib
 import json
 import os
+import secrets
 import sys
 from PyQt6.QtCore import Qt, QSize, QThread, pyqtSignal, QPoint, QRectF
 from PyQt6.QtGui import QPixmap, QIcon, QAction, QImage, QPainter, QColor, QPen, QFont, QPainterPath
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLineEdit, QPushButton, QLabel, QScrollArea, QGridLayout,
-    QFrame, QProgressBar, QComboBox, QSlider, QMessageBox, QFileDialog, QSystemTrayIcon, QMenu, QSizePolicy,
+    QFrame, QProgressBar, QComboBox, QSlider, QMessageBox, QFileDialog, QSystemTrayIcon, QMenu, QSizePolicy, QInputDialog,
 )
 from downloader import UpdateYtDlpWorker, scan_library, save_metadata, import_local_files, DownloadWorker
 from wallpaper_engine import WallpaperEngine
@@ -16,6 +18,41 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 USER_DATA_DIR = BASE_DIR if os.access(BASE_DIR, os.W_OK) else os.path.expanduser("~/live-wallpaper")
 LIBRARY_DIR = os.path.join(USER_DATA_DIR, "library")
 META_FILE = os.path.join(USER_DATA_DIR, "library.json")
+PROFILES_DIR = os.path.join(USER_DATA_DIR, "profiles")
+PROFILES_META = os.path.join(USER_DATA_DIR, "profiles.json")
+
+def _hash_pin(pin: str, salt: str) -> str:
+    return hashlib.sha256(f"{salt}:{pin}".encode("utf-8")).hexdigest()
+
+def _load_profiles_cfg() -> dict:
+    cfg = {"active": "Default", "profiles": {"Default": {"pin_hash": "", "salt": "", "safe_mode": False}}}
+    if os.path.exists(PROFILES_META):
+        try:
+            with open(PROFILES_META, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict) and "profiles" in loaded:
+                cfg.update(loaded)
+        except Exception:
+            pass
+    if "Default" not in cfg["profiles"]:
+        cfg["profiles"]["Default"] = {"pin_hash": "", "salt": "", "safe_mode": False}
+    if cfg.get("active") not in cfg["profiles"]:
+        cfg["active"] = "Default"
+    return cfg
+
+def _save_profiles_cfg(cfg: dict):
+    os.makedirs(USER_DATA_DIR, exist_ok=True)
+    with open(PROFILES_META, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
+
+def _get_profile_paths(profile_name: str):
+    if not profile_name or profile_name == "Default":
+        return LIBRARY_DIR, META_FILE
+    safe_dir = re.sub(r"[^A-Za-z0-9 _-]", "_", profile_name).strip() or "Profile"
+    p_dir = os.path.join(PROFILES_DIR, safe_dir)
+    os.makedirs(p_dir, exist_ok=True)
+    return p_dir, os.path.join(p_dir, "library.json")
+
 
 def _seed_starter_media():
     starter_dir = os.path.join(BASE_DIR, "starter_media")
@@ -45,7 +82,7 @@ ACCENTS = {
     "Blue": "#3b82f6",
 }
 
-APP_VERSION = "1.0.5"
+APP_VERSION = "1.1.0"
 
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0],
@@ -158,6 +195,13 @@ class WallpaperCard(QFrame):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.on_select(self.item)
+        elif event.button() == Qt.MouseButton.RightButton:
+            menu = QMenu(self)
+            rm_act = menu.addAction("Remove from Library")
+            if menu.exec(event.globalPosition().toPoint()) == rm_act:
+                win = self.window()
+                if hasattr(win, "remove_library_item"):
+                    win.remove_library_item(self.item)
 
 class CarrahWindow(QMainWindow):
     def __init__(self):
@@ -173,6 +217,14 @@ class CarrahWindow(QMainWindow):
         self.resize(880, 620)
 
         self.engine = WallpaperEngine()
+        self.profiles_cfg = _load_profiles_cfg()
+        self.active_profile = self.profiles_cfg.get('active', 'Default')
+        if self.profiles_cfg['profiles'].get(self.active_profile, {}).get('pin_hash'):
+            unlocked = [k for k, v in self.profiles_cfg['profiles'].items() if not v.get('pin_hash')]
+            self.active_profile = unlocked[0] if unlocked else 'Default'
+            self.profiles_cfg['active'] = self.active_profile
+            _save_profiles_cfg(self.profiles_cfg)
+        self.cur_lib_dir, self.cur_meta_file = _get_profile_paths(self.active_profile)
         self.data = {
             "items": [],
             "theme": "Magenta",
@@ -181,9 +233,9 @@ class CarrahWindow(QMainWindow):
             "volume": 65,
             "eq": [0, 0, 0, 0, 0],
         }
-        if os.path.exists(META_FILE):
+        if os.path.exists(self.cur_meta_file):
             try:
-                with open(META_FILE, "r", encoding="utf-8") as f:
+                with open(self.cur_meta_file, "r", encoding="utf-8") as f:
                     self.data.update(json.load(f))
             except Exception:
                 pass
@@ -315,8 +367,23 @@ class CarrahWindow(QMainWindow):
         self.update_yt_btn.setToolTip("Clear YouTube cache & update yt-dlp engine to latest release")
         self.update_yt_btn.clicked.connect(self.start_yt_update)
 
+        prof_lbl = QLabel("Profile:")
+        self.profile_combo = QComboBox()
+        self.profile_combo.setMinimumWidth(115)
+        self._reload_profile_combo()
+        self.profile_combo.currentTextChanged.connect(self.on_profile_selected)
+        self.new_prof_btn = QPushButton("+ Profile")
+        self.new_prof_btn.clicked.connect(self.create_profile_dialog)
+        self.lock_btn = QPushButton("Security")
+        self.lock_btn.clicked.connect(self.manage_profile_security)
+
         tools_row.addWidget(theme_lbl)
         tools_row.addLayout(self.theme_btns)
+        tools_row.addSpacing(8)
+        tools_row.addWidget(prof_lbl)
+        tools_row.addWidget(self.profile_combo)
+        tools_row.addWidget(self.new_prof_btn)
+        tools_row.addWidget(self.lock_btn)
         tools_row.addStretch()
         tools_row.addWidget(self.import_btn)
         tools_row.addWidget(self.import_folder_btn)
@@ -582,9 +649,115 @@ class CarrahWindow(QMainWindow):
         """
         self.setStyleSheet(qss)
 
+    def _reload_profile_combo(self):
+        self.profile_combo.blockSignals(True)
+        self.profile_combo.clear()
+        for pname, pmeta in self.profiles_cfg["profiles"].items():
+            badge = " [PIN]" if pmeta.get("pin_hash") else (" [Kids Safe]" if pmeta.get("safe_mode") else "")
+            self.profile_combo.addItem(f"{pname}{badge}", pname)
+        idx = self.profile_combo.findData(self.active_profile)
+        if idx >= 0:
+            self.profile_combo.setCurrentIndex(idx)
+        self.profile_combo.blockSignals(False)
+
+    def _verify_pin(self, profile_name: str, reason: str = "unlock this profile") -> bool:
+        pmeta = self.profiles_cfg["profiles"].get(profile_name, {})
+        pin_hash = pmeta.get("pin_hash", "")
+        if not pin_hash:
+            return True
+        entered, ok = QInputDialog.getText(self, "CARRAH Library Lock", f"Enter PIN for '{profile_name}' to {reason}:", QLineEdit.EchoMode.Password)
+        if not ok:
+            return False
+        if _hash_pin(entered.strip(), pmeta.get("salt", "")) != pin_hash:
+            QMessageBox.warning(self, "Incorrect PIN", "That PIN did not match.")
+            return False
+        return True
+
+    def _check_safe_mode_pin(self, action_desc: str) -> bool:
+        pmeta = self.profiles_cfg["profiles"].get(self.active_profile, {})
+        if not pmeta.get("safe_mode"):
+            return True
+        return self._verify_pin(self.active_profile, f"{action_desc} (Kids Safe Mode active)")
+
+    def on_profile_selected(self, _display_text: str):
+        target = self.profile_combo.currentData()
+        if not target or target == self.active_profile:
+            return
+        if not self._verify_pin(target, "open this library"):
+            self._reload_profile_combo()
+            return
+        self.active_profile = target
+        self.profiles_cfg["active"] = target
+        _save_profiles_cfg(self.profiles_cfg)
+        self.cur_lib_dir, self.cur_meta_file = _get_profile_paths(target)
+        self.data = {"theme": self.data.get("theme", "Magenta"), "last_video": "", "muted": False, "volume": 65, "eq": [0, 0, 0, 0, 0]}
+        if os.path.exists(self.cur_meta_file):
+            try:
+                with open(self.cur_meta_file, "r", encoding="utf-8") as f:
+                    self.data.update(json.load(f))
+            except Exception:
+                pass
+        self.refresh_library()
+    def create_profile_dialog(self):
+        name, ok = QInputDialog.getText(self, "New CARRAH Profile", "Profile name (e.g., Mom, Teen, Kids):")
+        if not ok or not name.strip():
+            return
+        clean = re.sub(r"[^A-Za-z0-9 _-]", "", name).strip()
+        if not clean or clean in self.profiles_cfg["profiles"]:
+            return
+        self.profiles_cfg["profiles"][clean] = {"pin_hash": "", "salt": "", "safe_mode": False}
+        self.active_profile = clean
+        self.profiles_cfg["active"] = clean
+        _save_profiles_cfg(self.profiles_cfg)
+        self.cur_lib_dir, self.cur_meta_file = _get_profile_paths(clean)
+        self._reload_profile_combo()
+        self.refresh_library()
+
+    def manage_profile_security(self):
+        pmeta = self.profiles_cfg["profiles"].get(self.active_profile, {})
+        if pmeta.get("pin_hash") and not self._verify_pin(self.active_profile, "change security settings"):
+            return
+        menu = QMenu(self)
+        act_set = menu.addAction("Set / Change Profile PIN Lock")
+        act_clr = menu.addAction("Remove Profile PIN Lock") if pmeta.get("pin_hash") else None
+        act_safe = menu.addAction("Disable Kids Safe Mode" if pmeta.get("safe_mode") else "Enable Kids Safe Mode (Lock Downloads & Deletes)")
+        chosen = menu.exec(self.lock_btn.mapToGlobal(self.lock_btn.rect().bottomLeft()))
+        if not chosen:
+            return
+        if chosen == act_set:
+            pin, ok = QInputDialog.getText(self, "Set Profile PIN", f"Enter 4-8 digit PIN for '{self.active_profile}':", QLineEdit.EchoMode.Password)
+            if ok and len(pin.strip()) >= 4:
+                salt = secrets.token_hex(8)
+                pmeta["salt"], pmeta["pin_hash"] = salt, _hash_pin(pin.strip(), salt)
+                _save_profiles_cfg(self.profiles_cfg)
+                self._reload_profile_combo()
+        elif act_clr and chosen == act_clr:
+            pmeta["pin_hash"] = pmeta["salt"] = ""
+            pmeta["safe_mode"] = False
+            _save_profiles_cfg(self.profiles_cfg)
+            self._reload_profile_combo()
+        elif chosen == act_safe:
+            if not pmeta.get("safe_mode") and not pmeta.get("pin_hash"):
+                pin, ok = QInputDialog.getText(self, "Parent PIN Required", "Set a Parent PIN to protect Kids Safe Mode:", QLineEdit.EchoMode.Password)
+                if not ok or len(pin.strip()) < 4:
+                    return
+                salt = secrets.token_hex(8)
+                pmeta["salt"], pmeta["pin_hash"] = salt, _hash_pin(pin.strip(), salt)
+            pmeta["safe_mode"] = not pmeta.get("safe_mode", False)
+            _save_profiles_cfg(self.profiles_cfg)
+            self._reload_profile_combo()
+
+    def remove_library_item(self, item: dict):
+        if not self._check_safe_mode_pin("remove a track"):
+            return
+        path = item.get("path", "")
+        if path and os.path.exists(path) and QMessageBox.question(self, "Remove Track", f"Delete '{item.get('title', 'track')}'?") == QMessageBox.StandardButton.Yes:
+            os.remove(path)
+            self.refresh_library()
+
     def on_theme_changed(self, color_name: str):
         self.data["theme"] = color_name
-        save_metadata(META_FILE, self.data)
+        save_metadata(self.cur_meta_file, self.data)
         self.apply_theme(color_name)
         self.populate_grid()
 
@@ -611,7 +784,7 @@ class CarrahWindow(QMainWindow):
         if self.scan_worker and self.scan_worker.isRunning():
             return
         self.progress_bar.setFormat("Scanning library & generating thumbnails...")
-        self.scan_worker = ScanWorker(LIBRARY_DIR, META_FILE)
+        self.scan_worker = ScanWorker(self.cur_lib_dir, self.cur_meta_file)
         self.scan_worker.done.connect(self._on_scan_done)
         self.scan_worker.start()
 
@@ -620,6 +793,8 @@ class CarrahWindow(QMainWindow):
         self.populate_grid()
 
     def import_files_dialog(self):
+        if not self._check_safe_mode_pin('import files'):
+            return
         files, _ = QFileDialog.getOpenFileNames(
             self,
             "Select Audio or Video Files to Import into CARRAH",
@@ -627,18 +802,20 @@ class CarrahWindow(QMainWindow):
             "Media Files (*.mp3 *.m4a *.aac *.flac *.wav *.ogg *.opus *.wma *.alac *.aiff *.aif *.mp4 *.mkv *.webm *.mov *.m4v *.avi *.wmv *.flv *.ts *.mts *.m2ts *.ogv *.3gp *.mpg *.mpeg);;All Files (*)",
         )
         if files:
-            added = import_local_files(files, LIBRARY_DIR)
+            added = import_local_files(files, self.cur_lib_dir)
             self.refresh_library()
             self.progress_bar.setFormat(f"Imported {added} new file(s) into CARRAH library")
 
     def import_folder_dialog(self):
+        if not self._check_safe_mode_pin('import a folder'):
+            return
         folder = QFileDialog.getExistingDirectory(
             self,
             "Select Folder to Import into CARRAH",
             os.path.expanduser("~"),
         )
         if folder:
-            added = import_local_files([folder], LIBRARY_DIR)
+            added = import_local_files([folder], self.cur_lib_dir)
             self.refresh_library()
             self.progress_bar.setFormat(f"Imported {added} new file(s) from folder into CARRAH library")
 
@@ -650,7 +827,7 @@ class CarrahWindow(QMainWindow):
             self.engine.play_item(item, muted=muted, volume=vol, eq_gains=eq)
             self.active_path = item["path"]
             self.data["last_video"] = item["path"]
-            save_metadata(META_FILE, self.data)
+            save_metadata(self.cur_meta_file, self.data)
             self.now_playing.setText(f"Looping: {item['title']}")
             self.populate_grid()
         except Exception as exc:
@@ -691,7 +868,7 @@ class CarrahWindow(QMainWindow):
     def on_eq_slider_changed(self):
         gains = [sl.value() for sl in self.eq_sliders]
         self.data["eq"] = gains
-        save_metadata(META_FILE, self.data)
+        save_metadata(self.cur_meta_file, self.data)
         self.engine.set_equalizer(gains)
 
     def _toggle_dl_mode(self):
@@ -724,6 +901,8 @@ class CarrahWindow(QMainWindow):
         self.progress_bar.setFormat(f"yt-dlp update failed: {err}")
 
     def start_download(self):
+        if not self._check_safe_mode_pin('download media'):
+            return
         url = self.url_input.text().strip()
         if not url:
             return
@@ -732,7 +911,7 @@ class CarrahWindow(QMainWindow):
         self.progress_bar.setFormat("Starting yt-dlp...")
 
         audio_mode = self.dl_mode_btn.isChecked()
-        self.worker = DownloadWorker(url, LIBRARY_DIR, audio_only_mode=audio_mode)
+        self.worker = DownloadWorker(url, self.cur_lib_dir, audio_only_mode=audio_mode)
         self.worker.progress.connect(self.on_download_progress)
         self.worker.finished_ok.connect(self.on_download_done)
         self.worker.failed.connect(self.on_download_error)
@@ -755,13 +934,13 @@ class CarrahWindow(QMainWindow):
     def toggle_mute(self):
         new_muted = not self.data.get("muted", False)
         self.data["muted"] = new_muted
-        save_metadata(META_FILE, self.data)
+        save_metadata(self.cur_meta_file, self.data)
         self.mute_btn.setText("Unmute" if new_muted else "Mute")
         self.engine.set_mute(new_muted)
 
     def change_volume(self, val: int):
         self.data["volume"] = val
-        save_metadata(META_FILE, self.data)
+        save_metadata(self.cur_meta_file, self.data)
         self.engine.set_volume(val)
 
     def _toggle_maximize(self):
