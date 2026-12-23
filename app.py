@@ -379,17 +379,21 @@ class CarrahWindow(QMainWindow):
 
         tools_row.addWidget(theme_lbl)
         tools_row.addLayout(self.theme_btns)
-        tools_row.addSpacing(8)
-        tools_row.addWidget(prof_lbl)
-        tools_row.addWidget(self.profile_combo)
-        tools_row.addWidget(self.new_prof_btn)
-        tools_row.addWidget(self.lock_btn)
         tools_row.addStretch()
         tools_row.addWidget(self.import_btn)
         tools_row.addWidget(self.import_folder_btn)
         tools_row.addWidget(self.scan_btn)
         tools_row.addWidget(self.update_yt_btn)
         root.addLayout(tools_row)
+
+        profile_row = QHBoxLayout()
+        profile_row.setSpacing(6)
+        profile_row.addWidget(prof_lbl)
+        profile_row.addWidget(self.profile_combo)
+        profile_row.addWidget(self.new_prof_btn)
+        profile_row.addWidget(self.lock_btn)
+        profile_row.addStretch()
+        root.addLayout(profile_row)
 
         # URL Download Bar + Live Library Search Bar
         action_row = QHBoxLayout()
