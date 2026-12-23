@@ -55,6 +55,28 @@ def _ask_text_ontop(parent, title: str, label: str, password: bool = False):
     ok = dlg.exec() == QInputDialog.DialogCode.Accepted
     return dlg.textValue(), ok
 
+def _warn_ontop(parent, title: str, text: str):
+    box = QMessageBox(QMessageBox.Icon.Warning, title, text, QMessageBox.StandardButton.Ok, parent)
+    box.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
+    box.exec()
+
+def _confirm_ontop(parent, title: str, text: str) -> bool:
+    box = QMessageBox(QMessageBox.Icon.Question, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
+    return box.exec() == QMessageBox.StandardButton.Yes
+
+
+def _warn_ontop(parent, title: str, text: str):
+    box = QMessageBox(QMessageBox.Icon.Warning, title, text, QMessageBox.StandardButton.Ok, parent)
+    box.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
+    box.exec()
+
+def _confirm_ontop(parent, title: str, text: str) -> bool:
+    box = QMessageBox(QMessageBox.Icon.Question, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
+    return box.exec() == QMessageBox.StandardButton.Yes
+
+
 def _hash_pin(pin: str, salt: str) -> str:
     return hashlib.sha256(f"{salt}:{pin}".encode("utf-8")).hexdigest()
 
@@ -116,7 +138,7 @@ ACCENTS = {
     "Blue": "#3b82f6",
 }
 
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.1.2"
 
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0],
@@ -750,7 +772,7 @@ class CarrahWindow(QMainWindow):
         if not ok:
             return False
         if _hash_pin(entered.strip(), pmeta.get("salt", "")) != pin_hash:
-            QMessageBox.warning(None, "Incorrect PIN", "That PIN did not match.")
+            _warn_ontop(self, "Incorrect PIN", "That PIN did not match.")
             return False
         return True
 
@@ -835,7 +857,7 @@ class CarrahWindow(QMainWindow):
             self._reload_profile_combo()
         elif act_del and chosen == act_del and self.active_profile != "Default":
             victim = self.active_profile
-            if QMessageBox.question(self, "Delete Profile", f"Delete profile '{victim}' and all media inside its folder?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            if not _confirm_ontop(self, "Delete Profile", f"Delete profile '{victim}' and all media inside its folder?"):
                 return
             self.stop_playback()
             sdir = re.sub(r"[^A-Za-z0-9 _-]", "_", victim).strip() or "Profile"
@@ -862,7 +884,7 @@ class CarrahWindow(QMainWindow):
         if not self._check_safe_mode_pin("remove a track"):
             return
         path = item.get("path", "")
-        if path and os.path.exists(path) and QMessageBox.question(None, "Remove Track", f"Delete '{item.get('title', 'track')}'?") == QMessageBox.StandardButton.Yes:
+        if path and os.path.exists(path) and _confirm_ontop(self, "Remove Track", f"Delete '{item.get('title', 'track')}'?"):
             os.remove(path)
             self.refresh_library()
 
@@ -942,7 +964,7 @@ class CarrahWindow(QMainWindow):
             self.now_playing.setText(f"Looping: {item['title']}")
             self.populate_grid()
         except Exception as exc:
-            QMessageBox.warning(None, "CARRAH Playback Error", str(exc))
+            _warn_ontop(self, "CARRAH Playback Error", str(exc))
 
     def start_playback(self):
         if self.active_path and self.engine.paused:
@@ -1027,7 +1049,7 @@ class CarrahWindow(QMainWindow):
         self.update_yt_btn.setEnabled(True)
         self.progress_bar.setValue(100)
         self.progress_bar.setFormat(f"Ready — {msg}")
-        if updated and QMessageBox.question(self, "CARRAH Update Ready", f"{msg}\n\nRestart CARRAH now?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+        if updated and _confirm_ontop(self, "CARRAH Update Ready", f"{msg}\n\nRestart CARRAH now?"):
             import subprocess
             self.engine.stop()
             uapp = os.path.expanduser("~/.local/share/carrah-wallpaper/code/app.py")
@@ -1039,7 +1061,7 @@ class CarrahWindow(QMainWindow):
         self.update_yt_btn.setEnabled(True)
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat(f"CARRAH update failed: {err}")
-        QMessageBox.warning(self, "CARRAH Update Error", str(err))
+        _warn_ontop(self, "CARRAH Update Error", str(err))
 
     def start_download(self):
         if not self._check_safe_mode_pin('download media'):
@@ -1070,7 +1092,7 @@ class CarrahWindow(QMainWindow):
     def on_download_error(self, err: str):
         self.add_btn.setEnabled(True)
         self.progress_bar.setFormat("Download failed")
-        QMessageBox.critical(self, "CARRAH Download Error", err)
+        _warn_ontop(self, "CARRAH Download Error", err)
 
     def toggle_mute(self):
         new_muted = not self.data.get("muted", False)
