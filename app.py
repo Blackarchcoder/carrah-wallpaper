@@ -1,3 +1,4 @@
+import re
 import hashlib
 import json
 import os
@@ -20,6 +21,16 @@ LIBRARY_DIR = os.path.join(USER_DATA_DIR, "library")
 META_FILE = os.path.join(USER_DATA_DIR, "library.json")
 PROFILES_DIR = os.path.join(USER_DATA_DIR, "profiles")
 PROFILES_META = os.path.join(USER_DATA_DIR, "profiles.json")
+
+def _ask_text_ontop(parent, title: str, label: str, password: bool = False):
+    dlg = QInputDialog(parent)
+    dlg.setWindowTitle(title)
+    dlg.setLabelText(label)
+    dlg.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
+    if password:
+        dlg.setTextEchoMode(QLineEdit.EchoMode.Password)
+    ok = dlg.exec() == QInputDialog.DialogCode.Accepted
+    return dlg.textValue(), ok
 
 def _hash_pin(pin: str, salt: str) -> str:
     return hashlib.sha256(f"{salt}:{pin}".encode("utf-8")).hexdigest()
@@ -669,7 +680,7 @@ class CarrahWindow(QMainWindow):
         pin_hash = pmeta.get("pin_hash", "")
         if not pin_hash:
             return True
-        entered, ok = QInputDialog.getText(None, "CARRAH Library Lock", f"Enter PIN for '{profile_name}' to {reason}:", QLineEdit.EchoMode.Password)
+        entered, ok = _ask_text_ontop(self, "CARRAH Library Lock", f"Enter PIN for '{profile_name}' to {reason}:", password=True)
         if not ok:
             return False
         if _hash_pin(entered.strip(), pmeta.get("salt", "")) != pin_hash:
@@ -703,7 +714,7 @@ class CarrahWindow(QMainWindow):
                 pass
         self.refresh_library()
     def create_profile_dialog(self):
-        name, ok = QInputDialog.getText(None, "New CARRAH Profile", "Profile name (e.g., Mom, Teen, Kids):")
+        name, ok = _ask_text_ontop(self, "New CARRAH Profile", "Profile name (e.g., Mom, Teen, Kids):")
         if not ok or not name.strip():
             return
         clean = re.sub(r"[^A-Za-z0-9 _-]", "", name).strip()
@@ -731,7 +742,7 @@ class CarrahWindow(QMainWindow):
         if not chosen:
             return
         if chosen == act_set:
-            pin, ok = QInputDialog.getText(None, "Set Profile PIN", f"Enter 4-8 digit PIN for '{self.active_profile}':", QLineEdit.EchoMode.Password)
+            pin, ok = _ask_text_ontop(self, "Set Profile PIN", f"Enter 4-8 digit PIN for '{self.active_profile}':", password=True)
             if ok and len(pin.strip()) >= 4:
                 salt = secrets.token_hex(8)
                 pmeta["salt"], pmeta["pin_hash"] = salt, _hash_pin(pin.strip(), salt)
@@ -744,7 +755,7 @@ class CarrahWindow(QMainWindow):
             self._reload_profile_combo()
         elif chosen == act_safe:
             if not pmeta.get("safe_mode") and not pmeta.get("pin_hash"):
-                pin, ok = QInputDialog.getText(None, "Parent PIN Required", "Set a Parent PIN to protect Kids Safe Mode:", QLineEdit.EchoMode.Password)
+                pin, ok = _ask_text_ontop(self, "Parent PIN Required", "Set a Parent PIN to protect Kids Safe Mode:", password=True)
                 if not ok or len(pin.strip()) < 4:
                     return
                 salt = secrets.token_hex(8)
