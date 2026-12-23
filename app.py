@@ -11,6 +11,28 @@ from PyQt6.QtWidgets import (
     QLineEdit, QPushButton, QLabel, QScrollArea, QGridLayout,
     QFrame, QProgressBar, QComboBox, QSlider, QMessageBox, QFileDialog, QSystemTrayIcon, QMenu, QSizePolicy, QInputDialog,
 )
+def _maybe_exec_user_code():
+    if os.environ.get("CARRAH_NO_BOOTSTRAP") == "1":
+        return
+    here = os.path.dirname(os.path.abspath(__file__))
+    ucode = os.path.expanduser("~/.local/share/carrah-wallpaper/code")
+    uapp = os.path.join(ucode, "app.py")
+    if os.path.abspath(here) == os.path.abspath(ucode) or not os.path.isfile(uapp):
+        return
+    try:
+        def _vt(p):
+            with open(p, "r", encoding="utf-8") as fp:
+                m = re.search(r'APP_VERSION\s*=\s*"([0-9.]+)"', fp.read())
+            return tuple(int(x) for x in m.group(1).split(".")) if m else (0, 0, 0)
+        if _vt(uapp) > _vt(os.path.abspath(__file__)):
+            env = os.environ.copy()
+            env["CARRAH_NO_BOOTSTRAP"] = "1"
+            os.execve(sys.executable, [sys.executable, uapp] + sys.argv[1:], env)
+    except Exception:
+        pass
+
+_maybe_exec_user_code()
+
 from downloader import UpdateYtDlpWorker, scan_library, save_metadata, import_local_files, DownloadWorker
 from wallpaper_engine import WallpaperEngine
 
@@ -94,7 +116,7 @@ ACCENTS = {
     "Blue": "#3b82f6",
 }
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0],
@@ -151,6 +173,45 @@ def generate_carrah_icon(accent_hex: str, tri_hex: str) -> str:
     except Exception:
         pass
     return png_path
+
+
+class UpdateCarrahWorker(QThread):
+    progress = pyqtSignal(int, str)
+    finished_ok = pyqtSignal(str, bool)
+    failed = pyqtSignal(str)
+
+    def run(self):
+        import py_compile, tempfile, urllib.request
+        base_raw = "https://githubusercontent.com"
+        files = ["app.py", "downloader.py", "wallpaper_engine.py"]
+        try:
+            with tempfile.TemporaryDirectory(prefix="carrah_upd_") as stage:
+                for idx, fn in enumerate(files):
+                    self.progress.emit(15 + idx * 25, f"Downloading {fn}...")
+                    req = urllib.request.Request(f"{base_raw}/{fn}", headers={"User-Agent": "CARRAH-Updater"})
+                    with urllib.request.urlopen(req, timeout=20) as r:
+                        data = r.read()
+                    if len(data) < 200:
+                        raise RuntimeError(f"{fn} download invalid")
+                    dst = os.path.join(stage, fn)
+                    with open(dst, "wb") as out:
+                        out.write(data)
+                    py_compile.compile(dst, doraise=True)
+                with open(os.path.join(stage, "app.py"), "r", encoding="utf-8") as f:
+                    m = re.search(r'APP_VERSION\s*=\s*"([0-9.]+)"', f.read())
+                rver = m.group(1) if m else "0.0.0"
+                vt = lambda v: tuple(int(x) for x in v.split("."))
+                if rver != "0.0.0" and vt(rver) <= vt(APP_VERSION):
+                    self.finished_ok.emit(f"CARRAH v{APP_VERSION} is already up to date.", False)
+                    return
+                opt = "/opt/carrah-wallpaper"
+                tdir = os.path.expanduser("~/.local/share/carrah-wallpaper/code") if (os.path.isdir(opt) and not os.access(opt, os.W_OK)) else BASE_DIR
+                os.makedirs(tdir, exist_ok=True)
+                for fn in files:
+                    shutil.copy2(os.path.join(stage, fn), os.path.join(tdir, fn))
+                self.finished_ok.emit(f"Updated CARRAH to v{rver}!", True)
+        except Exception as exc:
+            self.failed.emit(str(exc))
 
 class ScanWorker(QThread):
     done = pyqtSignal(dict)
@@ -378,6 +439,9 @@ class CarrahWindow(QMainWindow):
         self.update_yt_btn = QPushButton("Update yt-dlp")
         self.update_yt_btn.setToolTip("Clear YouTube cache & update yt-dlp engine to latest release")
         self.update_yt_btn.clicked.connect(self.start_yt_update)
+        self.update_carrah_btn = QPushButton("Update CARRAH")
+        self.update_carrah_btn.setToolTip("Update CARRAH code from GitHub without touching libraries or PINs")
+        self.update_carrah_btn.clicked.connect(self.start_carrah_update)
 
         prof_lbl = QLabel("Profile:")
         self.profile_combo = QComboBox()
@@ -396,6 +460,7 @@ class CarrahWindow(QMainWindow):
         tools_row.addWidget(self.import_folder_btn)
         tools_row.addWidget(self.scan_btn)
         tools_row.addWidget(self.update_yt_btn)
+        tools_row.addWidget(self.update_carrah_btn)
         root.addLayout(tools_row)
 
         profile_row = QHBoxLayout()
@@ -739,6 +804,10 @@ class CarrahWindow(QMainWindow):
         act_set = menu.addAction("Set / Change Profile PIN Lock")
         act_clr = menu.addAction("Remove Profile PIN Lock") if pmeta.get("pin_hash") else None
         act_safe = menu.addAction("Disable Kids Safe Mode" if pmeta.get("safe_mode") else "Enable Kids Safe Mode (Lock Downloads & Deletes)")
+        act_del = None
+        if self.active_profile != "Default":
+            menu.addSeparator()
+            act_del = menu.addAction(f"Delete Profile '{self.active_profile}'")
         chosen = menu.exec(self.lock_btn.mapToGlobal(self.lock_btn.rect().bottomLeft()))
         if not chosen:
             return
@@ -764,6 +833,30 @@ class CarrahWindow(QMainWindow):
             pmeta["safe_mode"] = not pmeta.get("safe_mode", False)
             _save_profiles_cfg(self.profiles_cfg)
             self._reload_profile_combo()
+        elif act_del and chosen == act_del and self.active_profile != "Default":
+            victim = self.active_profile
+            if QMessageBox.question(self, "Delete Profile", f"Delete profile '{victim}' and all media inside its folder?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+            self.stop_playback()
+            sdir = re.sub(r"[^A-Za-z0-9 _-]", "_", victim).strip() or "Profile"
+            vdir = os.path.join(PROFILES_DIR, sdir)
+            if os.path.isdir(vdir):
+                shutil.rmtree(vdir, ignore_errors=True)
+            self.profiles_cfg["profiles"].pop(victim, None)
+            self.active_profile = "Default"
+            self.profiles_cfg["active"] = "Default"
+            _save_profiles_cfg(self.profiles_cfg)
+            self.cur_lib_dir, self.cur_meta_file = _get_profile_paths("Default")
+            self.data = {"theme": self.data.get("theme", "Magenta"), "last_video": "", "muted": False, "volume": 65, "eq": [0]*5, "items": []}
+            if os.path.exists(self.cur_meta_file):
+                try:
+                    with open(self.cur_meta_file, "r", encoding="utf-8") as f:
+                        self.data.update(json.load(f))
+                except Exception:
+                    pass
+            self._reload_profile_combo()
+            self.populate_grid()
+            self.refresh_library()
 
     def remove_library_item(self, item: dict):
         if not self._check_safe_mode_pin("remove a track"):
@@ -917,6 +1010,36 @@ class CarrahWindow(QMainWindow):
         self.add_btn.setEnabled(True)
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat(f"yt-dlp update failed: {err}")
+
+    def start_carrah_update(self):
+        self.update_carrah_btn.setEnabled(False)
+        self.update_yt_btn.setEnabled(False)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setFormat("Checking GitHub for CARRAH updates...")
+        self.carrah_upd_worker = UpdateCarrahWorker()
+        self.carrah_upd_worker.progress.connect(self.on_download_progress)
+        self.carrah_upd_worker.finished_ok.connect(self.on_carrah_update_done)
+        self.carrah_upd_worker.failed.connect(self.on_carrah_update_error)
+        self.carrah_upd_worker.start()
+
+    def on_carrah_update_done(self, msg: str, updated: bool):
+        self.update_carrah_btn.setEnabled(True)
+        self.update_yt_btn.setEnabled(True)
+        self.progress_bar.setValue(100)
+        self.progress_bar.setFormat(f"Ready — {msg}")
+        if updated and QMessageBox.question(self, "CARRAH Update Ready", f"{msg}\n\nRestart CARRAH now?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            import subprocess
+            self.engine.stop()
+            uapp = os.path.expanduser("~/.local/share/carrah-wallpaper/code/app.py")
+            subprocess.Popen([sys.executable, uapp if os.path.isfile(uapp) else os.path.abspath(__file__)], start_new_session=True)
+            QApplication.quit()
+
+    def on_carrah_update_error(self, err: str):
+        self.update_carrah_btn.setEnabled(True)
+        self.update_yt_btn.setEnabled(True)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setFormat(f"CARRAH update failed: {err}")
+        QMessageBox.warning(self, "CARRAH Update Error", str(err))
 
     def start_download(self):
         if not self._check_safe_mode_pin('download media'):
