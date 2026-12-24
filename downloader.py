@@ -47,18 +47,45 @@ def is_audio_only(file_path: str) -> bool:
     return file_path.lower().endswith(AUDIO_EXTS)
 
 def _extract_embedded_art(media_path: str, thumb_path: str) -> bool:
-    raw_img = thumb_path + ".raw"
-    for args in (
-        [_find_tool("ffmpeg"), "-y", "-i", media_path, "-an", "-c:v", "copy", raw_img + ".jpg"],
-        [_find_tool("ffmpeg"), "-y", "-i", media_path, "-map", "0:v", "-frames:v", "1", raw_img + ".png"],
-    ):
-        subprocess.run(args, capture_output=True, check=False)
-        for ext in (".jpg", ".png"):
-            cand = raw_img + ext
-            if os.path.exists(cand) and os.path.getsize(cand) > 0:
+    try:
+        raw_img = thumb_path + ".raw"
+        for args in (
+            [_find_tool("ffmpeg"), "-y", "-i", media_path, "-an", "-c:v", "copy", raw_img + ".jpg"],
+            [_find_tool("ffmpeg"), "-y", "-i", media_path, "-map", "0:v", "-frames:v", "1", raw_img + ".png"],
+        ):
+            subprocess.run(args, capture_output=True, check=False)
+            for ext in (".jpg", ".png"):
+                cand = raw_img + ext
+                if os.path.exists(cand) and os.path.getsize(cand) > 0:
+                    subprocess.run(
+                        [
+                            _find_tool("ffmpeg"), "-y", "-i", cand,
+                            "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#090906",
+                            "-q:v", "2", thumb_path,
+                        ],
+                        capture_output=True,
+                        check=False,
+                    )
+                    try:
+                        os.remove(cand)
+                    except OSError:
+                        pass
+                    if os.path.exists(thumb_path) and os.path.getsize(thumb_path) > 0:
+                        return True
+
+        # Direct binary ID3 APIC / JPEG scanner for MP3 files
+        try:
+            with open(media_path, "rb") as f:
+                header = f.read(3 * 1024 * 1024)
+            jpg_start = header.find(b"\xff\xd8\xff")
+            jpg_end = header.find(b"\xff\xd9", jpg_start) if jpg_start != -1 else -1
+            if jpg_start != -1 and jpg_end != -1 and (jpg_end - jpg_start) > 2048:
+                raw_jpg = thumb_path + ".apic.jpg"
+                with open(raw_jpg, "wb") as out:
+                    out.write(header[jpg_start : jpg_end + 2])
                 subprocess.run(
                     [
-                        _find_tool("ffmpeg"), "-y", "-i", cand,
+                        _find_tool("ffmpeg"), "-y", "-i", raw_jpg,
                         "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#090906",
                         "-q:v", "2", thumb_path,
                     ],
@@ -66,40 +93,17 @@ def _extract_embedded_art(media_path: str, thumb_path: str) -> bool:
                     check=False,
                 )
                 try:
-                    os.remove(cand)
+                    os.remove(raw_jpg)
                 except OSError:
                     pass
                 if os.path.exists(thumb_path) and os.path.getsize(thumb_path) > 0:
                     return True
+        except Exception:
+            pass
+        return False
 
-    # Direct binary ID3 APIC / JPEG scanner for MP3 files
-    try:
-        with open(media_path, "rb") as f:
-            header = f.read(3 * 1024 * 1024)
-        jpg_start = header.find(b"\xff\xd8\xff")
-        jpg_end = header.find(b"\xff\xd9", jpg_start) if jpg_start != -1 else -1
-        if jpg_start != -1 and jpg_end != -1 and (jpg_end - jpg_start) > 2048:
-            raw_jpg = thumb_path + ".apic.jpg"
-            with open(raw_jpg, "wb") as out:
-                out.write(header[jpg_start : jpg_end + 2])
-            subprocess.run(
-                [
-                    _find_tool("ffmpeg"), "-y", "-i", raw_jpg,
-                    "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#090906",
-                    "-q:v", "2", thumb_path,
-                ],
-                capture_output=True,
-                check=False,
-            )
-            try:
-                os.remove(raw_jpg)
-            except OSError:
-                pass
-            if os.path.exists(thumb_path) and os.path.getsize(thumb_path) > 0:
-                return True
     except Exception:
-        pass
-    return False
+        return False
 
 def _generate_styled_cover(media_path: str, thumb_path: str) -> str:
     # 100% thread-safe pure-Python PPM -> JPG generator (never touches Qt GUI thread)
@@ -141,17 +145,24 @@ def _generate_styled_cover(media_path: str, thumb_path: str) -> str:
             f.write(f"P6\n{w} {h}\n255\n".encode("ascii"))
             f.write(b"".join(rows))
 
-        subprocess.run(
-            [_find_tool("ffmpeg"), "-y", "-i", ppm_path, "-vf", "scale=1280:720", "-q:v", "2", thumb_path],
-            capture_output=True,
-            check=False,
-        )
-        try:
-            os.remove(ppm_path)
-        except OSError:
-            pass
+        ff = _find_tool("ffmpeg")
+        if ff:
+            try:
+                subprocess.run(
+                    [ff, "-y", "-i", ppm_path, "-vf", "scale=1280:720", "-q:v", "2", thumb_path],
+                    capture_output=True,
+                    check=False,
+                )
+            except Exception:
+                pass
         if os.path.exists(thumb_path) and os.path.getsize(thumb_path) > 0:
+            try:
+                os.remove(ppm_path)
+            except OSError:
+                pass
             return thumb_path
+        if os.path.exists(ppm_path) and os.path.getsize(ppm_path) > 0:
+            return ppm_path
     except Exception:
         pass
     return ""

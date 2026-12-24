@@ -1,4 +1,4 @@
-# CARRAH — Live Music & Wallpaper for Linux OS (v1.1.5)
+# CARRAH — Live Music & Wallpaper for Linux OS (v1.1.6)
 
 **Dedicated to Carole (Mom) & Tarrah (Sister)**
 
@@ -9,7 +9,7 @@ CARRAH is a lightweight, native Linux live wallpaper and ambient music studio bu
 ---
 
 ## Included "Batteries-Included" Starter Pack (7 Tracks)
-No empty library on first launch—CARRAH v1.1.5 ships with **7 loudness-normalized (`-16 LUFS`) live wallpapers and cello pieces** ready to play out of the box:
+No empty library on first launch—CARRAH v1.1.6 ships with **7 loudness-normalized (`-16 LUFS`) live wallpapers and cello pieces** ready to play out of the box:
 
 1. **Cozy Hearth Fireplace (Crackling Wood)** — Full-screen 1080p seamless hearth loop
 2. **Roaring Stone Fireplace (Deep Hearth)** — Warm ambient flame roar and crackle
@@ -23,7 +23,7 @@ No empty library on first launch—CARRAH v1.1.5 ships with **7 loudness-normali
 
 ## Features
 - **Isolated Family Profiles, PIN Lock & Kids Safe Mode:** Create separate libraries per family member, protect profiles with a salted SHA-256 PIN, lock downloads/deletes in Kids Safe Mode, or delete custom profiles cleanly from the Security menu.
-- **1-Click Opt-In Updater (`Update CARRAH` & `Update yt-dlp`):** Updates are never forced—click **Update CARRAH** anytime to stage and verify the latest app code without touching your `library/`, `profiles/`, or PINs. Every past release (`v1.0.5`, `v1.1.0`, `v1.1.5`) remains permanently available on the **Releases** page for older setups.
+- **1-Click Opt-In Updater (`Update CARRAH` & `Update yt-dlp`):** Updates are never forced—click **Update CARRAH** anytime to stage and verify the latest app code without touching your `library/`, `profiles/`, or PINs. Every past release (`v1.0.5`, `v1.1.0`, `v1.1.6`) remains permanently available on the **Releases** page for older setups.
 - **True Desktop Layer Pinning:** Uses persistent `mpv` IPC + `_NET_WM_WINDOW_TYPE_DESKTOP` (`wmctrl`/`xdotool`) so desktop icons and panels stay cleanly above your live wallpaper.
 - **5-Band Equalizer & Volume Control:** Real-time audio shaping with presets (*Flat*, *Dark Club / Bass*, *Deep Sub*, *Vocal / Clear*).
 - **Media Library & Importer:** Add local `.mp4`, `.mkv`, `.webm`, `.mp3`, `.flac`, or `.wav` files/folders, or fetch media via `yt-dlp`.
@@ -34,16 +34,16 @@ No empty library on first launch—CARRAH v1.1.5 ships with **7 loudness-normali
 ## Installation (Ubuntu / Debian & Linux)
 
 ### Option 1: Debian / Ubuntu `.deb` Package (Recommended)
-Download `carrah-wallpaper_1.1.5_all.deb` from the **[Releases](https://github.com/Blackarchcoder/carrah-wallpaper/releases)** page and install:
+Download `carrah-wallpaper_1.1.6_all.deb` from the **[Releases](https://github.com/Blackarchcoder/carrah-wallpaper/releases)** page and install:
 ```bash
-sudo apt install ./carrah-wallpaper_1.1.5_all.deb
+sudo apt install ./carrah-wallpaper_1.1.6_all.deb
 ```
 
 ### Option 2: Portable Linux Bundle (`.tar.gz`)
-Download `carrah-wallpaper-1.1.5-linux.tar.gz` from **[Releases](https://github.com/Blackarchcoder/carrah-wallpaper/releases)**, extract, and run the installer:
+Download `carrah-wallpaper-1.1.6-linux.tar.gz` from **[Releases](https://github.com/Blackarchcoder/carrah-wallpaper/releases)**, extract, and run the installer:
 ```bash
-tar -xzf carrah-wallpaper-1.1.5-linux.tar.gz
-cd carrah-wallpaper-1.1.5-linux
+tar -xzf carrah-wallpaper-1.1.6-linux.tar.gz
+cd carrah-wallpaper-1.1.6-linux
 chmod +x install.sh && ./install.sh
 ```
 
@@ -56,12 +56,12 @@ carrah
 ---
 
 ### Option 3: Windows 10 / 11 (64-bit)
-Download [Carrah-1.1.5-Windows-x64.zip](https://github.com/Blackarchcoder/carrah-wallpaper/releases/download/v1.1.5/Carrah-1.1.5-Windows-x64.zip), extract the folder, and double-click **`Launch Carrah.vbs`** (Python, PyQt6, `mpv`, `ffmpeg`, `yt-dlp`, and all 7 starter tracks are pre-bundled).
+Download [Carrah-1.1.6-Windows-x64.zip](https://github.com/Blackarchcoder/carrah-wallpaper/releases/download/v1.1.6/Carrah-1.1.6-Windows-x64.zip), extract the folder, and double-click **`Launch Carrah.vbs`** (Python, PyQt6, `mpv`, `ffmpeg`, `yt-dlp`, and all 7 starter tracks are pre-bundled).
 
 ### Option 4: macOS (Apple Silicon & Intel)
-Download [Carrah-1.1.5-macOS.zip](https://github.com/Blackarchcoder/carrah-wallpaper/releases/download/v1.1.5/Carrah-1.1.5-macOS.zip), extract the folder, and double-click **`Install & Launch Carrah.command`**.
+Download [Carrah-1.1.6-macOS.zip](https://github.com/Blackarchcoder/carrah-wallpaper/releases/download/v1.1.6/Carrah-1.1.6-macOS.zip), extract the folder, and double-click **`Install & Launch Carrah.command`**.
 
-- **First-Launch Gatekeeper Note (Unsigned Open-Source Build):** If macOS says *"cannot be opened because it is from an unidentified developer"*, click **OK**, open **System Settings -> Privacy & Security**, scroll down and click **Open Anyway** (or run `xattr -cr /path/to/Carrah-1.1.5-macOS` in Terminal).
+- **First-Launch Gatekeeper Note (Unsigned Open-Source Build):** If macOS says *"cannot be opened because it is from an unidentified developer"*, click **OK**, open **System Settings -> Privacy & Security**, scroll down and click **Open Anyway** (or run `xattr -cr /path/to/Carrah-1.1.6-macOS` in Terminal).
 
 ## Bug Reports, Install Help & Questions
 - **GitHub Issues:** Open an issue in the **[Issues](https://github.com/Blackarchcoder/carrah-wallpaper/issues)** tab with your Linux distro, desktop environment (X11/Wayland), and terminal output.

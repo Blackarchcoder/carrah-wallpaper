@@ -154,7 +154,7 @@ ACCENTS = {
     "Blue": "#3b82f6",
 }
 
-APP_VERSION = "1.1.5"
+APP_VERSION = "1.1.6"
 
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0],
