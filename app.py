@@ -154,7 +154,7 @@ ACCENTS = {
     "Blue": "#3b82f6",
 }
 
-APP_VERSION = "1.1.4"
+APP_VERSION = "1.1.5"
 
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0],
@@ -358,6 +358,7 @@ class CarrahWindow(QMainWindow):
 
         self.worker = None
         self.scan_worker = None
+        self._bg_workers = []
         self.active_path = ""
         self.eq_sliders = []
 
@@ -934,13 +935,22 @@ class CarrahWindow(QMainWindow):
 
         self.progress_bar.setFormat(f"Ready — Showing {len(items)} of {len(all_items)} tracks in library")
 
+    def _track_worker(self, w):
+        self._bg_workers.append(w)
+        w.finished.connect(lambda wk=w: (self._bg_workers.remove(wk) if wk in self._bg_workers else None, wk.deleteLater()))
+
     def refresh_library(self):
-        if self.scan_worker and self.scan_worker.isRunning():
-            return
+        try:
+            if self.scan_worker and self.scan_worker.isRunning():
+                return
+        except RuntimeError:
+            self.scan_worker = None
         self.progress_bar.setFormat("Scanning library & generating thumbnails...")
-        self.scan_worker = ScanWorker(self.cur_lib_dir, self.cur_meta_file)
-        self.scan_worker.done.connect(self._on_scan_done)
-        self.scan_worker.start()
+        w = ScanWorker(self.cur_lib_dir, self.cur_meta_file)
+        self.scan_worker = w
+        self._track_worker(w)
+        w.done.connect(self._on_scan_done)
+        w.start()
 
     def _on_scan_done(self, data: dict):
         self.data = data
