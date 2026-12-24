@@ -142,6 +142,11 @@ class WallpaperEngine:
         self.ipc_sock = rf"\\.\pipe\carrah_mpv_{ts}" if IS_WIN else f"/tmp/carrah_mpv_{ts}.sock"
         mpv_bin = _find_bin("mpv")
         if not mpv_bin:
+            if IS_MAC and shutil.which("afplay"):
+                self.ipc_sock = ""
+                self.mpv_process = subprocess.Popen(["afplay", "-v", str(round(vol / 100.0, 2)), media_path])
+                self.is_video_mode = False
+                return
             raise RuntimeError("mpv is not installed or missing from bin/.")
         cmd = [mpv_bin, "--hwdec=auto", "--loop-file=inf", "--no-terminal", f"--input-ipc-server={self.ipc_sock}", f"--volume={vol}"]
         if muted: cmd.append("--mute=yes")

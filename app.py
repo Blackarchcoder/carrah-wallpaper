@@ -83,15 +83,7 @@ def _confirm_ontop(parent, title: str, text: str) -> bool:
     return box.exec() == QMessageBox.StandardButton.Yes
 
 
-def _warn_ontop(parent, title: str, text: str):
-    box = QMessageBox(QMessageBox.Icon.Warning, title, text, QMessageBox.StandardButton.Ok, parent)
-    box.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
-    box.exec()
 
-def _confirm_ontop(parent, title: str, text: str) -> bool:
-    box = QMessageBox(QMessageBox.Icon.Question, title, text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
-    box.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
-    return box.exec() == QMessageBox.StandardButton.Yes
 
 
 def _hash_pin(pin: str, salt: str) -> str:
@@ -128,8 +120,15 @@ def _get_profile_paths(profile_name: str):
 
 
 def _seed_starter_media():
-    starter_dir = os.path.join(BASE_DIR, "starter_media")
-    if not os.path.isdir(starter_dir):
+    candidates = [
+        os.path.join(BASE_DIR, "starter_media"),
+        os.path.join(os.path.dirname(BASE_DIR), "starter_media"),
+    ]
+    if os.path.isdir(BASE_DIR):
+        for sub in os.listdir(BASE_DIR):
+            candidates.append(os.path.join(BASE_DIR, sub, "starter_media"))
+    starter_dir = next((c for c in candidates if os.path.isdir(c)), "")
+    if not starter_dir:
         return
     os.makedirs(LIBRARY_DIR, exist_ok=True)
     has_media = any(
@@ -155,7 +154,7 @@ ACCENTS = {
     "Blue": "#3b82f6",
 }
 
-APP_VERSION = "1.1.3"
+APP_VERSION = "1.1.4"
 
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0],
@@ -322,12 +321,14 @@ class CarrahWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"CARRAH v{APP_VERSION} — Live Music & Wallpaper for Linux OS")
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
+        if sys.platform != "darwin":
+            self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self._drag_pos = None
         icon_path = os.path.join(BASE_DIR, "carrah_icon.png")
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
-        self._setup_tray(icon_path)
+        if sys.platform != "darwin":
+            self._setup_tray(icon_path)
         self.setMinimumSize(540, 420)
         self.resize(880, 620)
 
