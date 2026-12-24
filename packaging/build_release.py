@@ -75,6 +75,7 @@ def main():
     os.rename(os.path.join(mac_tmp, "Carrah-1.0.5-macOS"), mac_new)
     for fn in code_files:
         shutil.copy2(os.path.join(repo, fn), os.path.join(mac_new, fn))
+    shutil.copy2(os.path.join(repo, "packaging/Install & Launch Carrah.command"), os.path.join(mac_new, "Install & Launch Carrah.command"))
     mac_out = os.path.join(dist, f"Carrah-{ver}-macOS.zip")
     if os.path.exists(mac_out):
         os.remove(mac_out)

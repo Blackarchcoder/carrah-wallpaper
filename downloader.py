@@ -5,7 +5,10 @@ import random
 import re
 import shutil
 import subprocess
-from PyQt6.QtCore import QThread, pyqtSignal
+try:
+    from PyQt6.QtCore import QThread, pyqtSignal
+except Exception:
+    from PyQt5.QtCore import QThread, pyqtSignal
 import sys
 IS_WIN = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
@@ -165,19 +168,24 @@ def ensure_thumbnail(media_path: str, thumb_dir: str) -> str:
             return thumb_path
         return _generate_styled_cover(media_path, thumb_path)
     else:
-        for seek in ("00:00:05", "00:00:01", "00:00:00"):
-            subprocess.run(
-                [
-                    _find_tool("ffmpeg"), "-y", "-ss", seek, "-i", media_path,
-                    "-vframes", "1",
-                    "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#090906",
-                    "-q:v", "2", thumb_path,
-                ],
-                capture_output=True,
-                check=False,
-            )
-            if os.path.exists(thumb_path) and os.path.getsize(thumb_path) > 0:
-                return thumb_path
+        try:
+            ff = _find_tool("ffmpeg")
+            if ff:
+                for seek in ("00:00:05", "00:00:01", "00:00:00"):
+                    subprocess.run(
+                        [
+                            ff, "-y", "-ss", seek, "-i", media_path,
+                            "-vframes", "1",
+                            "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=#090906",
+                            "-q:v", "2", thumb_path,
+                        ],
+                        capture_output=True,
+                        check=False,
+                    )
+                    if os.path.exists(thumb_path) and os.path.getsize(thumb_path) > 0:
+                        return thumb_path
+        except Exception:
+            pass
     return ""
 
 def scan_library(library_dir: str, meta_file: str) -> dict:

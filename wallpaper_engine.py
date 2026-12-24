@@ -7,7 +7,7 @@ IS_MAC = sys.platform == "darwin"
 def _find_bin(name: str) -> str:
     base_dir = os.path.dirname(os.path.abspath(__file__))
     exe = f"{name}.exe" if IS_WIN else name
-    for p in (os.path.join(base_dir, "bin", exe), os.path.expanduser(f"~/.local/bin/{exe}")):
+    for p in (os.path.join(base_dir, "bin", exe), os.path.expanduser(f"~/.local/bin/{exe}"), f"/opt/homebrew/bin/{exe}", f"/usr/local/bin/{exe}"):
         if os.path.exists(p):
             return p
     return shutil.which(exe) or shutil.which(name) or ""

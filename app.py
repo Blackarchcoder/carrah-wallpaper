@@ -4,13 +4,30 @@ import json
 import os
 import secrets
 import sys
-from PyQt6.QtCore import Qt, QSize, QThread, pyqtSignal, QPoint, QRectF
-from PyQt6.QtGui import QPixmap, QIcon, QAction, QImage, QPainter, QColor, QPen, QFont, QPainterPath
-from PyQt6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLineEdit, QPushButton, QLabel, QScrollArea, QGridLayout,
-    QFrame, QProgressBar, QComboBox, QSlider, QMessageBox, QFileDialog, QSystemTrayIcon, QMenu, QSizePolicy, QInputDialog,
-)
+try:
+    from PyQt6.QtCore import Qt, QSize, QThread, pyqtSignal, QPoint, QRectF
+    from PyQt6.QtGui import QPixmap, QIcon, QAction, QImage, QPainter, QColor, QPen, QFont, QPainterPath
+    from PyQt6.QtWidgets import (
+        QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+        QLineEdit, QPushButton, QLabel, QScrollArea, QGridLayout,
+        QFrame, QProgressBar, QComboBox, QSlider, QMessageBox, QFileDialog, QSystemTrayIcon, QMenu, QSizePolicy, QInputDialog,
+    )
+except Exception:
+    from PyQt5.QtCore import Qt, QSize, QThread, pyqtSignal, QPoint, QRectF
+    from PyQt5.QtGui import QPixmap, QIcon, QImage, QPainter, QColor, QPen, QFont, QPainterPath
+    from PyQt5.QtWidgets import (
+        QAction, QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+        QLineEdit, QPushButton, QLabel, QScrollArea, QGridLayout,
+        QFrame, QProgressBar, QComboBox, QSlider, QMessageBox, QFileDialog, QSystemTrayIcon, QMenu, QSizePolicy, QInputDialog,
+    )
+    if not hasattr(QApplication, "exec"):
+        QApplication.exec = QApplication.exec_
+    if not hasattr(QInputDialog, "exec"):
+        QInputDialog.exec = QInputDialog.exec_
+    if not hasattr(QMenu, "exec"):
+        QMenu.exec = QMenu.exec_
+    if not hasattr(QMessageBox, "exec"):
+        QMessageBox.exec = QMessageBox.exec_
 def _maybe_exec_user_code():
     if os.environ.get("CARRAH_NO_BOOTSTRAP") == "1":
         return
@@ -138,7 +155,7 @@ ACCENTS = {
     "Blue": "#3b82f6",
 }
 
-APP_VERSION = "1.1.2"
+APP_VERSION = "1.1.3"
 
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0],
@@ -243,7 +260,10 @@ class ScanWorker(QThread):
         self.meta_file = meta_file
 
     def run(self):
-        res = scan_library(self.library_dir, self.meta_file)
+        try:
+            res = scan_library(self.library_dir, self.meta_file)
+        except Exception:
+            res = {"items": [], "theme": "Magenta", "last_video": "", "muted": False, "volume": 65, "eq": [0, 0, 0, 0, 0]}
         self.done.emit(res)
 
 class WallpaperCard(QFrame):
