@@ -27,6 +27,7 @@ class WallpaperEngine:
         self.mpv_process = None
         self.ipc_sock = ""
         self.is_video_mode = False
+        self._has_external_audio = False
         self.current_item = None
         self.paused = False
         self.eq_gains = [0, 0, 0, 0, 0]
@@ -72,15 +73,39 @@ class WallpaperEngine:
             img = os.path.abspath(image_path).replace('"', '\\"')
             subprocess.run(["osascript", "-e", f'tell application "System Events" to tell every desktop to set picture to "{img}"'], capture_output=True)
             return
-        for f in glob.glob("/tmp/carrah_wp_*.jpg"):
+        wp_dir = os.environ.get("SNAP_USER_COMMON") or "/tmp"
+        for f in glob.glob(os.path.join(wp_dir, "carrah_wp_*.jpg")):
             try: os.remove(f)
             except OSError: pass
-        wp = f"/tmp/carrah_wp_{int(time.time() * 1000)}.jpg"
+        wp = os.path.join(wp_dir, f"carrah_wp_{int(time.time() * 1000)}.jpg")
         try: shutil.copy2(image_path, wp)
         except Exception: wp = os.path.abspath(image_path)
-        for k in ("picture-uri", "picture-uri-dark"):
-            subprocess.run(["gsettings", "set", "org.gnome.desktop.background", k, f"file://{wp}"], capture_output=True)
-        subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-options", "zoom"], capture_output=True)
+        if os.environ.get("SNAP") or os.environ.get("WAYLAND_DISPLAY"):
+            try:
+                from PyQt6.QtDBus import QDBusConnection, QDBusMessage, QDBusUnixFileDescriptor
+                fd_num = os.open(wp, os.O_RDONLY)
+                try:
+                    qfd = QDBusUnixFileDescriptor(fd_num)
+                finally:
+                    os.close(fd_num)
+                if qfd.isValid():
+                    msg = QDBusMessage.createMethodCall(
+                        "org.freedesktop.portal.Desktop",
+                        "/org/freedesktop/portal/desktop",
+                        "org.freedesktop.portal.Wallpaper",
+                        "SetWallpaperFile",
+                    )
+                    msg.setArguments(["", qfd, {"set-on": "both", "show-preview": False}])
+                    QDBusConnection.sessionBus().call(msg)
+            except Exception:
+                pass
+        if shutil.which("gsettings"):
+            try:
+                for k in ("picture-uri", "picture-uri-dark"):
+                    subprocess.run(["gsettings", "set", "org.gnome.desktop.background", k, f"file://{wp}"], capture_output=True)
+                subprocess.run(["gsettings", "set", "org.gnome.desktop.background", "picture-options", "zoom"], capture_output=True)
+            except Exception:
+                pass
 
     def _build_af_string(self, gains: list) -> str:
         if not any(float(g) != 0.0 for g in gains):
@@ -110,10 +135,11 @@ class WallpaperEngine:
     def _pin_video_below_windows(self):
         if IS_WIN or IS_MAC:
             return
+        state_flags = "add,sticky,skip_taskbar,skip_pager" if os.environ.get("WAYLAND_DISPLAY") else "add,below,sticky,skip_taskbar,skip_pager"
         for _ in range(25):
             time.sleep(0.05)
-            if shutil.which("wmctrl") and subprocess.run(["wmctrl", "-r", "CARRAH_LIVE_BG", "-b", "add,below,sticky,skip_taskbar,skip_pager"], capture_output=True).returncode == 0:
-                if shutil.which("xprop"):
+            if shutil.which("wmctrl") and subprocess.run(["wmctrl", "-r", "CARRAH_LIVE_BG", "-b", state_flags], capture_output=True).returncode == 0:
+                if shutil.which("xprop") and not os.environ.get("WAYLAND_DISPLAY"):
                     subprocess.run(["xprop", "-name", "CARRAH_LIVE_BG", "-f", "_NET_WM_WINDOW_TYPE", "32a", "-set", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DESKTOP"], capture_output=True)
                 if shutil.which("xdotool"):
                     for wid in subprocess.run(["xdotool", "search", "--name", "CARRAH_LIVE_BG"], capture_output=True, text=True).stdout.strip().splitlines():
@@ -132,7 +158,7 @@ class WallpaperEngine:
         audio_only = is_audio_only(media_path)
         af_arg = self._build_af_string(self.eq_gains)
         vol = 0 if muted else max(0, min(100, int(volume)))
-        if not audio_only and self.is_video_mode and self.mpv_process and self.mpv_process.poll() is None and self.ipc_sock and (IS_WIN or os.path.exists(self.ipc_sock)):
+        if not audio_only and self.is_video_mode and not getattr(self, "_has_external_audio", False) and self.mpv_process and self.mpv_process.poll() is None and self.ipc_sock:
             for cmd in (["loadfile", media_path, "replace"], ["set_property", "pause", False], ["set_property", "mute", bool(muted)], ["set_property", "volume", vol], ["set_property", "af", af_arg]):
                 self._send_ipc(cmd)
             self._pin_video_below_windows()
@@ -144,11 +170,14 @@ class WallpaperEngine:
         if not mpv_bin:
             if IS_MAC and shutil.which("afplay"):
                 self.ipc_sock = ""
-                self.mpv_process = subprocess.Popen(["afplay", "-v", str(round(vol / 100.0, 2)), media_path])
+                vol_f = "0" if muted else str(round(vol / 100.0, 2))
+                self.mpv_process = subprocess.Popen(
+                    ["sh", "-c", 'while true; do afplay -v "$1" "$2" || break; done', "_", vol_f, media_path]
+                )
                 self.is_video_mode = False
                 return
             raise RuntimeError("mpv is not installed or missing from bin/.")
-        cmd = [mpv_bin, "--hwdec=auto", "--loop-file=inf", "--no-terminal", f"--input-ipc-server={self.ipc_sock}", f"--volume={vol}"]
+        cmd = [mpv_bin, "--hwdec=no", "--hr-seek=yes", "--ao=pulse", "--loop-file=inf", "--no-terminal", f"--input-ipc-server={self.ipc_sock}", f"--volume={vol}"]
         if muted: cmd.append("--mute=yes")
         if af_arg: cmd.append(f"--af={af_arg}")
         kw = _win_subproc_kwargs()
@@ -166,7 +195,8 @@ class WallpaperEngine:
             self.is_video_mode = True
         else:
             env = os.environ.copy(); env.pop("WAYLAND_DISPLAY", None)
-            self.mpv_process = subprocess.Popen(cmd + ["--vo=gpu", "--gpu-context=x11egl", "--x11-name=carrah-bg-layer", "--title=CARRAH_LIVE_BG", "--no-border", "--force-window=yes", "--geometry=100%x100%+0+0", "--autofit=100%x100%", "--ontop=no", "--no-input-default-bindings", "--keepaspect-window=no", media_path], env=env)
+            vo_flags = ["--vo=gpu,x11", "--gpu-context=x11egl", "--hwdec=no", "--hr-seek=yes", "--ao=pulse", "--ao=pulse", "--osc=no", "--osd-level=0", "--no-config", "--no-window-dragging"] if os.environ.get("SNAP") else ["--vo=gpu,x11", "--gpu-context=x11egl", "--no-osc", "--script-opts=osc-visibility=never", "--osd-level=0"]
+            self.mpv_process = subprocess.Popen(cmd + vo_flags + ["--x11-name=carrah-bg-layer", "--title=CARRAH_LIVE_BG", "--no-border", "--force-window=yes", "--geometry=100%x100%+0+0", "--autofit=100%x100%", "--ontop=no", "--no-input-default-bindings", "--keepaspect-window=no", media_path], env=env)
             self.is_video_mode = True
             self._pin_video_below_windows()
 
@@ -195,12 +225,18 @@ class WallpaperEngine:
         if IS_WIN:
             subprocess.run(["taskkill", "/F", "/T", "/IM", "mpv.exe"], capture_output=True, **_win_subproc_kwargs())
         else:
-            subprocess.run(["pkill", "-15", "-f", "carrah_mpv_"], capture_output=True)
+            try:
+                subprocess.run(["pkill", "-15", "-f", "carrah_mpv_"], capture_output=True)
+            except Exception:
+                pass
             for s in glob.glob("/tmp/carrah_mpv_*.sock"):
                 try: os.remove(s)
                 except OSError: pass
         if self.mpv_process and self.mpv_process.poll() is None:
-            self.mpv_process.terminate()
-            try: self.mpv_process.wait(timeout=2)
-            except subprocess.TimeoutExpired: self.mpv_process.kill()
-        self.mpv_process = None; self.is_video_mode = False
+            try:
+                self.mpv_process.terminate()
+                self.mpv_process.wait(timeout=2)
+            except Exception:
+                try: self.mpv_process.kill()
+                except Exception: pass
+        self.mpv_process = None; self.is_video_mode = False; self._has_external_audio = False; self._has_external_audio = False

@@ -5,7 +5,7 @@ import os
 import secrets
 import sys
 try:
-    from PyQt6.QtCore import Qt, QSize, QThread, pyqtSignal, QPoint, QRectF
+    from PyQt6.QtCore import Qt, QSize, QThread, pyqtSignal, QPoint, QRectF, QTimer, QSocketNotifier
     from PyQt6.QtGui import QPixmap, QIcon, QAction, QImage, QPainter, QColor, QPen, QFont, QPainterPath
     from PyQt6.QtWidgets import (
         QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -13,7 +13,7 @@ try:
         QFrame, QProgressBar, QComboBox, QSlider, QMessageBox, QFileDialog, QSystemTrayIcon, QMenu, QSizePolicy, QInputDialog,
     )
 except Exception:
-    from PyQt5.QtCore import Qt, QSize, QThread, pyqtSignal, QPoint, QRectF
+    from PyQt5.QtCore import Qt, QSize, QThread, pyqtSignal, QPoint, QRectF, QTimer, QSocketNotifier
     from PyQt5.QtGui import QPixmap, QIcon, QImage, QPainter, QColor, QPen, QFont, QPainterPath
     from PyQt5.QtWidgets import (
         QAction, QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -55,7 +55,7 @@ from wallpaper_engine import WallpaperEngine
 
 import shutil
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-USER_DATA_DIR = BASE_DIR if os.access(BASE_DIR, os.W_OK) else os.path.expanduser("~/live-wallpaper")
+USER_DATA_DIR = os.path.join(os.environ["SNAP_USER_COMMON"], "live-wallpaper") if os.environ.get("SNAP_USER_COMMON") else (BASE_DIR if os.access(BASE_DIR, os.W_OK) else os.path.expanduser("~/live-wallpaper"))
 LIBRARY_DIR = os.path.join(USER_DATA_DIR, "library")
 META_FILE = os.path.join(USER_DATA_DIR, "library.json")
 PROFILES_DIR = os.path.join(USER_DATA_DIR, "profiles")
@@ -101,6 +101,7 @@ def _load_profiles_cfg() -> dict:
             pass
     if "Default" not in cfg["profiles"]:
         cfg["profiles"]["Default"] = {"pin_hash": "", "salt": "", "safe_mode": False}
+    cfg["profiles"]["Default"]["safe_mode"] = False
     if cfg.get("active") not in cfg["profiles"]:
         cfg["active"] = "Default"
     return cfg
@@ -154,7 +155,7 @@ ACCENTS = {
     "Blue": "#3b82f6",
 }
 
-APP_VERSION = "1.1.6"
+APP_VERSION = "1.1.7"
 
 EQ_PRESETS = {
     "Flat": [0, 0, 0, 0, 0],
@@ -322,7 +323,7 @@ class CarrahWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(f"CARRAH v{APP_VERSION} — Live Music & Wallpaper for Linux OS")
         if sys.platform != "darwin":
-            self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
+            self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window | Qt.WindowType.WindowMinimizeButtonHint | Qt.WindowType.WindowMaximizeButtonHint | Qt.WindowType.WindowSystemMenuHint)
         self._drag_pos = None
         icon_path = os.path.join(BASE_DIR, "carrah_icon.png")
         if os.path.exists(icon_path):
@@ -804,38 +805,62 @@ class CarrahWindow(QMainWindow):
             return True
         return self._verify_pin(self.active_profile, f"{action_desc} (Kids Safe Mode active)")
 
+    def _sync_ui_from_profile_data(self):
+        self.apply_theme(self.data.get('theme', 'Magenta'))
+        eq = self.data.get('eq', [0, 0, 0, 0, 0])
+        for sl, v in zip(getattr(self, 'eq_sliders', []), eq):
+            sl.blockSignals(True); sl.setValue(int(v)); sl.blockSignals(False)
+        self.engine.set_equalizer(eq)
+        vol = int(self.data.get('volume', 65))
+        if hasattr(self, 'vol_slider'):
+            self.vol_slider.blockSignals(True); self.vol_slider.setValue(vol); self.vol_slider.blockSignals(False)
+        self.engine.set_volume(vol)
+        muted = bool(self.data.get('muted', False))
+        if hasattr(self, 'mute_btn'):
+            self.mute_btn.setText('Unmute' if muted else 'Mute')
+        self.engine.set_mute(muted)
+
     def on_profile_selected(self, _display_text: str):
+        if not self._check_safe_mode_pin('switch profiles'):
+            self._reload_profile_combo(); return
         target = self.profile_combo.currentData()
         if not target or target == self.active_profile:
             return
         if not self._verify_pin(target, "open this library"):
             self._reload_profile_combo()
             return
+        self.stop_playback()
         self.active_profile = target
         self.profiles_cfg["active"] = target
         _save_profiles_cfg(self.profiles_cfg)
         self.cur_lib_dir, self.cur_meta_file = _get_profile_paths(target)
-        self.data = {"theme": self.data.get("theme", "Magenta"), "last_video": "", "muted": False, "volume": 65, "eq": [0, 0, 0, 0, 0]}
+        self.data = {"theme": "Magenta", "last_video": "", "muted": False, "volume": 65, "eq": list((0, 0, 0, 0, 0)), "items": []}
         if os.path.exists(self.cur_meta_file):
             try:
                 with open(self.cur_meta_file, "r", encoding="utf-8") as f:
                     self.data.update(json.load(f))
             except Exception:
                 pass
+        self._reload_profile_combo()
+        self._sync_ui_from_profile_data()
+        self.populate_grid()
         self.refresh_library()
     def create_profile_dialog(self):
+        if not self._check_safe_mode_pin('create a profile'): return
         name, ok = _ask_text_ontop(self, "New CARRAH Profile", "Profile name (e.g., Mom, Teen, Kids):")
         if not ok or not name.strip():
             return
         clean = re.sub(r"[^A-Za-z0-9 _-]", "", name).strip()
         if not clean or clean in self.profiles_cfg["profiles"]:
             return
+        self.stop_playback()
         self.profiles_cfg["profiles"][clean] = {"pin_hash": "", "salt": "", "safe_mode": False}
         self.active_profile = clean
         self.profiles_cfg["active"] = clean
         _save_profiles_cfg(self.profiles_cfg)
         self.cur_lib_dir, self.cur_meta_file = _get_profile_paths(clean)
-        self.data = {"theme": self.data.get("theme", "Magenta"), "last_video": "", "muted": False, "volume": 65, "eq": list([0]*5), "items": []}
+        self.data = {"theme": "Magenta", "last_video": "", "muted": False, "volume": 65, "eq": list((0, 0, 0, 0, 0)), "items": []}
+        save_metadata(self.cur_meta_file, self.data)
         self._reload_profile_combo()
         self.populate_grid()
         self.refresh_library()
@@ -847,7 +872,7 @@ class CarrahWindow(QMainWindow):
         menu = QMenu(self)
         act_set = menu.addAction("Set / Change Profile PIN Lock")
         act_clr = menu.addAction("Remove Profile PIN Lock") if pmeta.get("pin_hash") else None
-        act_safe = menu.addAction("Disable Kids Safe Mode" if pmeta.get("safe_mode") else "Enable Kids Safe Mode (Lock Downloads & Deletes)")
+        act_safe = menu.addAction("Disable Kids Safe Mode" if pmeta.get("safe_mode") else "Enable Kids Safe Mode (Lock Downloads & Deletes)") if self.active_profile != "Default" else None
         act_del = None
         if self.active_profile != "Default":
             menu.addSeparator()
@@ -867,7 +892,7 @@ class CarrahWindow(QMainWindow):
             pmeta["safe_mode"] = False
             _save_profiles_cfg(self.profiles_cfg)
             self._reload_profile_combo()
-        elif chosen == act_safe:
+        elif act_safe and chosen == act_safe:
             if not pmeta.get("safe_mode") and not pmeta.get("pin_hash"):
                 pin, ok = _ask_text_ontop(self, "Parent PIN Required", "Set a Parent PIN to protect Kids Safe Mode:", password=True)
                 if not ok or len(pin.strip()) < 4:
@@ -881,9 +906,9 @@ class CarrahWindow(QMainWindow):
             victim = self.active_profile
             if not _confirm_ontop(self, "Delete Profile", f"Delete profile '{victim}' and all media inside its folder?"):
                 return
-            self.stop_playback()
             sdir = re.sub(r"[^A-Za-z0-9 _-]", "_", victim).strip() or "Profile"
             vdir = os.path.join(PROFILES_DIR, sdir)
+            if self.active_path and os.path.abspath(self.active_path).startswith(os.path.abspath(vdir) + os.sep): self.stop_playback()
             if os.path.isdir(vdir):
                 shutil.rmtree(vdir, ignore_errors=True)
             self.profiles_cfg["profiles"].pop(victim, None)
@@ -899,6 +924,7 @@ class CarrahWindow(QMainWindow):
                 except Exception:
                     pass
             self._reload_profile_combo()
+            self._sync_ui_from_profile_data()
             self.populate_grid()
             self.refresh_library()
 
@@ -919,8 +945,8 @@ class CarrahWindow(QMainWindow):
     def populate_grid(self):
         while self.grid_layout.count():
             child = self.grid_layout.takeAt(0)
-            if child.widget():
-                child.widget().deleteLater()
+            w = child.widget()
+            if w: w.hide(); w.setParent(None); w.deleteLater()
 
         query = self.search_input.text().strip().lower() if hasattr(self, "search_input") else ""
         all_items = self.data.get("items", [])
@@ -946,13 +972,15 @@ class CarrahWindow(QMainWindow):
         except RuntimeError:
             self.scan_worker = None
         self.progress_bar.setFormat("Scanning library & generating thumbnails...")
-        w = ScanWorker(self.cur_lib_dir, self.cur_meta_file)
+        tm = self.cur_meta_file
+        w = ScanWorker(self.cur_lib_dir, tm)
         self.scan_worker = w
         self._track_worker(w)
-        w.done.connect(self._on_scan_done)
+        w.done.connect(lambda d, m=tm: self._on_scan_done(d, m))
         w.start()
 
-    def _on_scan_done(self, data: dict):
+    def _on_scan_done(self, data: dict, m: str = ''):
+        if m and m != self.cur_meta_file: return
         self.data = data
         self.populate_grid()
 
@@ -994,6 +1022,7 @@ class CarrahWindow(QMainWindow):
             save_metadata(self.cur_meta_file, self.data)
             self.now_playing.setText(f"Looping: {item['title']}")
             self.populate_grid()
+            QTimer.singleShot(250, lambda: (self.raise_(), self.activateWindow()))
         except Exception as exc:
             _warn_ontop(self, "CARRAH Playback Error", str(exc))
 
@@ -1013,7 +1042,7 @@ class CarrahWindow(QMainWindow):
         if not self.active_path or self.engine.paused:
             return
         self.engine.toggle_pause()
-        self.now_playing.setText("Paused (Showing Thumbnail)")
+        self.now_playing.setText('Paused (Showing Thumbnail)')
 
     def stop_playback(self):
         self.engine.stop()
@@ -1164,14 +1193,53 @@ class CarrahWindow(QMainWindow):
         if hasattr(self, "grid_layout"):
             self.populate_grid()
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == event.Type.WindowStateChange and self.isMinimized():
+            QTimer.singleShot(120, self.engine._pin_video_below_windows)
+            QTimer.singleShot(450, self.engine._pin_video_below_windows)
+
     def closeEvent(self, event):
         self.engine.stop()
         super().closeEvent(event)
 
 if __name__ == "__main__":
+    import socket
+    sock_path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "carrah-instance.sock")
+    try:
+        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        probe.connect(sock_path)
+        probe.sendall(b"SHOW")
+        probe.close()
+        sys.exit(0)
+    except Exception:
+        try:
+            os.unlink(sock_path)
+        except OSError:
+            pass
+
     app = QApplication(sys.argv)
     app.setApplicationName("CARRAH")
     app.setDesktopFileName("carrah-wallpaper")
     win = CarrahWindow()
+    app.applicationStateChanged.connect(
+        lambda st: win._restore_window()
+        if st == Qt.ApplicationState.ApplicationActive and (win.isMinimized() or not win.isVisible())
+        else None
+    )
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock_path)
+    srv.listen(5)
+    srv.setblocking(False)
+    def _on_ipc_conn():
+        try:
+            conn, _ = srv.accept()
+            conn.recv(16)
+            conn.close()
+        except Exception:
+            pass
+        win._restore_window()
+    notifier = QSocketNotifier(srv.fileno(), QSocketNotifier.Type.Read, app)
+    notifier.activated.connect(_on_ipc_conn)
     win.show()
     sys.exit(app.exec())

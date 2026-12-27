@@ -197,6 +197,7 @@ def ensure_thumbnail(media_path: str, thumb_dir: str) -> str:
                         return thumb_path
         except Exception:
             pass
+        return _generate_styled_cover(media_path, thumb_path)
     return ""
 
 def scan_library(library_dir: str, meta_file: str) -> dict:
@@ -434,13 +435,27 @@ class UpdateYtDlpWorker(QThread):
             self.progress.emit(70, "Downloading latest yt-dlp Linux binary...")
             tmp_yt = local_yt + ".tmp"
             url = "/".join(["https://github.com", "yt-dlp", "yt-dlp", "releases", "latest", "download", "yt-dlp_linux"])
-            dl = subprocess.run(
-                ["curl", "--connect-timeout", "10", "--max-time", "60", "-fsSL", "-o", tmp_yt, url],
-                capture_output=True, text=True, check=False
-            )
-            if dl.returncode != 0 or not os.path.exists(tmp_yt) or os.path.getsize(tmp_yt) < 1000000:
+            try:
+                import urllib.request
+                req = urllib.request.Request(url, headers={"User-Agent": "CARRAH-Wallpaper/1.1"})
+                with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_yt, "wb") as out_f:
+                    while True:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        out_f.write(chunk)
+            except Exception:
+                pass
+            if not os.path.exists(tmp_yt) or os.path.getsize(tmp_yt) < 1000000:
                 if os.path.exists(tmp_yt):
                     os.remove(tmp_yt)
+                yt_fallback = shutil.which("yt-dlp")
+                if yt_fallback:
+                    ver = subprocess.run([yt_fallback, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+                    if ver:
+                        self.progress.emit(100, f"yt-dlp ready ({ver})")
+                        self.finished_ok.emit(f"yt-dlp ready ({ver})")
+                        return
                 self.failed.emit("Could not update yt-dlp (check network).")
                 return
 

@@ -1,0 +1,118 @@
+name: carrah-wallpaper
+title: CARRAH
+base: core24
+version: '1.1.8'
+summary: Live Desktop Wallpaper & Ambient Music Studio
+description: |
+  CARRAH transforms your desktop into a calm, customizable ambient workspace—
+  combining smooth looping HD video wallpapers with built-in ambient soundscapes,
+  a 5-band audio equalizer, and personal profiles with Kids Safe Mode.
+license: MIT
+contact: https://itch.io
+website: https://itch.io
+icon: snap/gui/carrah-wallpaper.png
+grade: stable
+confinement: strict
+
+lint:
+  ignore:
+    - library
+    - gpu
+
+apps:
+  carrah-wallpaper:
+    command: bin/carrah-launch
+    desktop: snap/gui/carrah-wallpaper.desktop
+    plugs:
+      - desktop
+      - desktop-legacy
+      - x11
+      - wayland
+      - opengl
+      - audio-playback
+      - pulseaudio
+      - home
+      - network
+    environment:
+      CARRAH_NO_BOOTSTRAP: '1'
+      PYTHONPATH: $SNAP/opt/carrah-wallpaper:$SNAP/usr/lib/python3/dist-packages
+      QT_QPA_PLATFORM: xcb
+      LIBGL_DRIVERS_PATH: $SNAP/usr/lib/x86_64-linux-gnu/dri
+      LIBVA_DRIVERS_PATH: $SNAP/usr/lib/x86_64-linux-gnu/dri
+      __EGL_VENDOR_LIBRARY_DIRS: $SNAP/usr/share/glvnd/egl_vendor.d
+      QT_PLUGIN_PATH: $SNAP/usr/lib/x86_64-linux-gnu/qt6/plugins
+      QT_QPA_PLATFORM_PLUGIN_PATH: $SNAP/usr/lib/x86_64-linux-gnu/qt6/plugins/platforms
+      XCURSOR_THEME: DMZ-White
+      XCURSOR_SIZE: '32'
+      XCURSOR_PATH: $SNAP/usr/share/icons:/usr/share/icons
+      LD_LIBRARY_PATH: $SNAP/usr/lib/x86_64-linux-gnu:$SNAP/usr/lib/x86_64-linux-gnu/pulseaudio:$SNAP/usr/lib/x86_64-linux-gnu/blas:$SNAP/usr/lib/x86_64-linux-gnu/lapack:$LD_LIBRARY_PATH
+      PATH: $SNAP/bin:$SNAP/usr/bin:$PATH
+
+parts:
+  carrah-app:
+    plugin: dump
+    source: ./app
+    organize:
+      '*': opt/carrah-wallpaper/
+
+  runtime-deps:
+    plugin: nil
+    stage-packages:
+      - python3
+      - python3-minimal
+      - python3-pyqt6
+      - mpv
+      - ffmpeg
+      - yt-dlp
+      - libglib2.0-bin
+      - wmctrl
+      - x11-utils
+      - xdotool
+      - nodejs
+      - ca-certificates
+      - wmctrl
+      - x11-utils
+      - xdotool
+      - procps
+      - dmz-cursor-theme
+      - libgl1
+      - libegl1
+      - libgl1-mesa-dri
+      - libegl-mesa0
+      - libglx-mesa0
+      - libgbm1
+      - intel-media-va-driver
+      - mesa-va-drivers
+      - libva2
+      - libva-drm2
+      - libva-x11-2
+      - libxkbcommon-x11-0
+      - libxcb-cursor0
+      - libxcb-icccm4
+      - libxcb-image0
+      - libxcb-keysyms1
+      - libxcb-randr0
+      - libxcb-render-util0
+      - libxcb-shape0
+      - libxcb-xfixes0
+      - libxcb-xinerama0
+      - libpulse0
+    override-build: |
+      craftctl default
+      mkdir -p $CRAFT_PART_INSTALL/bin
+      cat << 'LAUNCH' > $CRAFT_PART_INSTALL/bin/carrah-launch
+      #!/bin/sh
+      HOST_RUNTIME="/run/user/$(id -u)"
+      export PULSE_SERVER="unix:$HOST_RUNTIME/pulse/native"
+      if [ -n "$SNAP_USER_COMMON" ]; then
+        mkdir -p "$SNAP_USER_COMMON/live-wallpaper"
+        [ ! -e "$HOME/live-wallpaper" ] && ln -sfn "$SNAP_USER_COMMON/live-wallpaper" "$HOME/live-wallpaper"
+      fi
+      exec "/usr/bin/python3" "$SNAP/opt/carrah-wallpaper/app.py" "$@"
+      LAUNCH
+      chmod +x $CRAFT_PART_INSTALL/bin/carrah-launch
+      cat << 'YTDLP' > $CRAFT_PART_INSTALL/bin/yt-dlp
+      #!/bin/sh
+      exec "/usr/bin/python3" -m yt_dlp "$@"
+      YTDLP
+      chmod +x $CRAFT_PART_INSTALL/bin/yt-dlp
