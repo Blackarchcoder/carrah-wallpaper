@@ -8,6 +8,12 @@ CARRAH is a lightweight, native Linux live wallpaper and ambient music studio bu
 
 ---
 
+[![Get it from the Snap Store](https://snapcraft.io/en/dark/install.svg)](https://snapcraft.io/carrah-wallpaper)
+
+```bash
+sudo snap install carrah-wallpaper
+```
+
 ## Included "Batteries-Included" Starter Pack (7 Tracks)
 No empty library on first launch—CARRAH v1.1.8 ships with **7 loudness-normalized (`-16 LUFS`) live wallpapers and cello pieces** ready to play out of the box:
 
